@@ -1,0 +1,50 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { PERMISSIONS } from '@appzeto/shared';
+import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { SettingsService } from './settings.service';
+
+@Controller('settings')
+export class SettingsController {
+  constructor(private readonly settings: SettingsService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  getAll() {
+    return this.settings.getAll();
+  }
+
+  /** Body is the full new value for the key; it is validated against that key's schema. */
+  @Put(':key')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  set(@Param('key') key: string, @Body() value: unknown, @CurrentUser() user: AuthUser) {
+    return this.settings.set(key, value, user.id);
+  }
+}
+
+/** Agent control centre: emergency stop / resume. Workers check this before every job. */
+@Controller('agents/control')
+export class AgentControlController {
+  constructor(private readonly settings: SettingsService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.AGENTS_READ)
+  status() {
+    return this.settings.get('agents.control');
+  }
+
+  @Post('emergency-stop')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.AGENTS_EMERGENCY_STOP)
+  async emergencyStop(@CurrentUser() user: AuthUser) {
+    const current = await this.settings.get('agents.control');
+    return this.settings.set('agents.control', { ...current, emergencyStop: true }, user.id);
+  }
+
+  @Post('resume')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.AGENTS_CONTROL)
+  async resume(@CurrentUser() user: AuthUser) {
+    const current = await this.settings.get('agents.control');
+    return this.settings.set('agents.control', { ...current, emergencyStop: false }, user.id);
+  }
+}

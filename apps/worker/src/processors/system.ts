@@ -1,0 +1,39 @@
+import type { Job, Processor, Queue } from 'bullmq';
+import type { PrismaClient } from '@appzeto/database';
+import type { Logger } from 'pino';
+import type { BrowserPool } from '../browser/pool';
+import type { AgentControl } from '../runtime/agent-control';
+import { campaignTick } from './pipeline';
+
+interface Deps {
+  prisma: PrismaClient;
+  log: Logger;
+  control: AgentControl;
+  pool: BrowserPool;
+  discoveryQueue: Queue;
+}
+
+/**
+ * System jobs. `heartbeat` records that the worker is alive (it runs even during an
+ * emergency stop on purpose). `campaign-tick` schedules discovery for active campaigns.
+ */
+export function createSystemProcessor({ prisma, log, control, pool, discoveryQueue }: Deps): Processor {
+  return async (job: Job) => {
+    switch (job.name) {
+      case 'heartbeat': {
+        const state = await control.current();
+        const value = { at: new Date().toISOString(), emergencyStop: state.emergencyStop, pid: process.pid, browser: pool.stats };
+        await prisma.systemSetting.upsert({ where: { key: 'worker.heartbeat' }, update: { value }, create: { key: 'worker.heartbeat', value } });
+        log.debug(value, 'heartbeat');
+        return { ok: true };
+      }
+      case 'campaign-tick': {
+        const state = await control.current();
+        if (state.emergencyStop || state.pausedAgents.includes('DISCOVERY')) return { skipped: 'discovery stopped' };
+        return campaignTick(prisma, discoveryQueue, log);
+      }
+      default:
+        throw new Error(`Unknown system job: ${job.name}`);
+    }
+  };
+}

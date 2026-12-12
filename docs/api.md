@@ -1,0 +1,171 @@
+# API reference (stages 1–5)
+
+Base URL: `http://localhost:4000/api/v1` (health endpoints are at the root). All bodies are JSON and validated with Zod; a validation failure returns `400` with an `issues` array.
+
+**Authentication:** `Authorization: Bearer <accessToken>` on every endpoint except those marked *public*. Access tokens last 15 minutes. Refresh tokens last 14 days, rotate on every use, and reusing an old one signs out that whole session.
+
+**Rate limits:** 120 requests/min per IP overall; login 5/min; refresh 20/min.
+
+## Health (public)
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/health` | `{ status, uptimeSeconds }`: the process is alive |
+| GET | `/health/ready` | `{ status, database, redis }`, or `503` if a dependency is down |
+
+## Auth
+
+| Method | Path | Permission | Body → Response |
+|---|---|---|---|
+| POST | `/auth/login` | public | `{ email, password }` → `{ accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresAt }` |
+| POST | `/auth/refresh` | public | `{ refreshToken }` → new token pair |
+| POST | `/auth/logout` | signed in | `{ refreshToken }` → `204`, ends that session |
+| GET | `/auth/me` | signed in | Profile, role and permissions |
+
+## Users
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/users` | `users:read` | |
+| GET | `/users/roles` | `users:read` | Roles with their permission keys |
+| POST | `/users` | `users:manage` | `{ email, name, password (≥12), roleKey, timezone?, isSalesRep? }` |
+| PATCH | `/users/:id` | `users:manage` | Any of name, password, roleKey, timezone, isSalesRep, isActive. A password/role change or deactivation ends the user's sessions |
+
+## Offerings (product & service catalogue)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/offerings?kind=PRODUCT\|SERVICE&active=true\|false` | `offerings:read` | |
+| GET | `/offerings/:idOrSlug` | `offerings:read` | Includes case studies |
+| POST | `/offerings` | `offerings:manage` | |
+| PATCH | `/offerings/:id` | `offerings:manage` | Partial update |
+
+## Settings and agent control
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/settings` | `settings:manage` | All runtime settings (model routing, prices, budgets, limits, outreach policy, scoring) |
+| PUT | `/settings/:key` | `settings:manage` | Body is the full new value, validated against that key's schema. Audit-logged |
+| GET | `/agents/control` | `agents:read` | `{ emergencyStop, pausedAgents }` |
+| POST | `/agents/control/emergency-stop` | `agents:emergency_stop` | Stops all agent work within ~5 seconds |
+| POST | `/agents/control/resume` | `agents:control` | |
+
+## Knowledge base (RAG)
+
+Documents are indexed in the background by the worker (chunk → embed → store). Status goes `PENDING → PROCESSING → READY` (or `FAILED` with `error`). **Only documents with `isApproved: true` are used in answers that can reach prospects.** New documents start unapproved.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/knowledge?kind=&status=&q=` | `knowledge:read` | List with chunk counts |
+| GET | `/knowledge/:id` | `knowledge:read` | Includes chunks |
+| POST | `/knowledge/text` | `knowledge:manage` | `{ title, kind, content, offeringId?, isApproved? }` |
+| POST | `/knowledge/url` | `knowledge:manage` | `{ url, kind, title?, offeringId?, isApproved? }`. The worker fetches the page through the SSRF guard and extracts readable text. Private/internal addresses → `400` |
+| POST | `/knowledge/upload` | `knowledge:manage` | Multipart: `file` (≤5 MB; .txt .md .html .csv .json), `kind`, `title?`, `offeringId?`, `isApproved?`. PDF/Word not supported yet |
+| PATCH | `/knowledge/:id` | `knowledge:manage` | Any of title, kind, content, offeringId, isApproved, isActive. A content or title change re-indexes |
+| POST | `/knowledge/:id/reprocess` | `knowledge:manage` | Force re-index |
+| POST | `/knowledge/reindex-all` | `knowledge:manage` | Re-embed everything, **required after switching `AI_MODE` or the embedding model** |
+| DELETE | `/knowledge/:id` | `knowledge:manage` | Permanent |
+| POST | `/knowledge/sync-offerings` | `knowledge:manage` | Mirror the product/service catalogue into the knowledge base (idempotent). Offering documents are approved only when the offering is active and verified |
+| POST | `/knowledge/search` | `knowledge:read` | `{ query, k?, approvedOnly? (default true), kinds? }` → passages with similarity |
+| POST | `/knowledge/ask` | `knowledge:read` | `{ question }` → grounded answer with citations, `grounded`, `needsHuman`. 10/min |
+
+`kind` values: PRODUCT_DOC, SERVICE_DOC, PRICING, SALES_POLICY, FEATURE, CASE_STUDY, PORTFOLIO, FAQ, TECHNICAL, NEGOTIATION, OBJECTION_HANDLING, COMPANY, OTHER.
+
+## Campaigns
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/campaigns` | `campaigns:read` | With offerings and lead counts |
+| GET | `/campaigns/:id` | `campaigns:read` | Plus `leadsByStage` and the last 10 discovery runs (queries, results, filtered, created, errors) |
+| POST | `/campaigns` | `campaigns:manage` | `name`, `offeringIds`, `industries`, `countries`, `cities`, `discoverySources`, `channels`, daily research/outreach limits, daily/monthly budget (USD), `schedule {timezone, days (1=Mon), startHour, endHour, runsPerDay}`, approval flags. Starts as DRAFT |
+| PATCH | `/campaigns/:id` | `campaigns:manage` | Any field above |
+| POST | `/campaigns/:id/activate` | `campaigns:manage` | Needs at least one offering. The scheduler then runs discovery inside the schedule window |
+| POST | `/campaigns/:id/pause` · `/archive` | `campaigns:manage` | |
+| POST | `/campaigns/:id/run-discovery` | `campaigns:manage` | 202. Runs now, outside the schedule. Still bound by daily limits, search quotas and budgets |
+
+## Leads
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/leads?campaignId=&stage=&temperature=&assignedToId=&q=&page=&pageSize=&sort=newest\|score` | `leads:read` | Without `leads:read_all` you only see leads assigned to you |
+| GET | `/leads/:id` | `leads:read` | Company (profile, contacts, tech indicators), evidence with source URLs, matches, score, notes, agent runs |
+| POST | `/leads/manual` | `leads:write` | `companyName`, `website`, `industry`, `country`, `city`, `phone`, `campaignId`, `contactName/Title/Email`, `note`, `research` (default true). Deduplicates by domain. Private/internal websites rejected |
+| POST | `/leads/import` | `leads:write` | multipart: `file` (CSV, ≤2 MB, ≤2,000 rows), `campaignId`, `research`. Columns: `name`, `website`, `industry`, `country`, `city`, `phone`, `contact_name`, `title`, `email`, `notes`. Returns created / existing / per-row errors |
+| PATCH | `/leads/:id` | `leads:write` | `stage`, `aiPaused`, `lostReason`, `primaryContactId`; `assignedToId` also needs `leads:assign` |
+| POST | `/leads/:id/notes` | `leads:write` | `{ body }` |
+| POST | `/leads/:id/research` | `leads:write` | 202. Re-run research now (ignores the research cache) |
+
+Lead stage stays `RESEARCHING` after research; qualification and scoring (stage 5) move it on.
+
+## Website audits
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/leads/:id/audit` | `leads:write` | 202. `{ force }`. Without `force`, an audit inside the cache period (`agents.limits.auditCacheDays`) is reused. Research queues an audit automatically when `audit.config.autoAuditAfterResearch` is on |
+| GET | `/audits?companyId=&leadId=&limit=` | `leads:read` | Audit list with scores and finding counts |
+| GET | `/audits/:id` | `leads:read` | Scores, Core Web Vitals (desktop + throttled mobile), tech indicators, summary, findings (severity, basis CONFIRMED = measured / INFERRED = AI observation, evidence, impact, recommendation, matched offering), screenshot and report URLs |
+| GET | `/audits/:id/report` | `leads:read` | Self-contained HTML report, served with a no-script Content-Security-Policy |
+| GET | `/audits/:id/report.pdf` | `leads:read` | PDF of the same report |
+| GET | `/audits/:id/screenshots/desktop` · `/mobile` | `leads:read` | JPEG |
+
+Users without `leads:read_all` only see audits of companies with a lead assigned to them. Successful audits add up to five `WEBSITE_GAP` evidence items to the lead (replaced on each re-audit).
+
+## Qualification and scoring
+
+Pipeline: research → audit → qualification (or research → qualification when there is no website). Qualification ranks candidate offerings (campaign offerings, audit findings, industry match, knowledge-base similarity), asks the background model for evidence-cited signals (need, intent, budget, urgency, authority), drops any signal whose cited evidence does not exist, then scores deterministically with `scoring.config`. Leads not yet contacted move to QUALIFIED / UNQUALIFIED by `qualification.config` (minimum temperature and minimum product fit; a campaign can override both in `qualificationRules`).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/leads/:id/score` | `leads:read` | Score (total, intent, fit, temperature, completeness, confidence, explanation), stored signals with evidence and human overrides, offering matches (primary marked), last 50 history entries |
+| POST | `/leads/:id/qualify` | `leads:write` | 202. Re-run qualification. Requests while one is queued collapse into it |
+| PUT | `/leads/:id/signals/:dimension` | `leads:write` | `{ level, note }` with level unknown / none / low / medium / high. Human override: recomputed immediately without AI, kept across AI re-qualification, audit-logged with a history row |
+| DELETE | `/leads/:id/signals/:dimension` | `leads:write` | Remove the override |
+| POST | `/scoring/rescore-all` | `settings:manage` | Recompute all scores from stored signals with the current `scoring.config` (no AI). Run after changing weights |
+| GET | `/notifications?unread=true&limit=` | signed in | Your notifications (e.g. a lead became HOT) |
+| POST | `/notifications/:id/read` · `/notifications/read-all` | signed in | |
+
+`PUT /settings/scoring.config` rejects weights that do not add up to 100 and thresholds out of order.
+
+## Conversations, outreach and compliance
+
+Email is the only cold channel. WhatsApp is used only with contacts who messaged first (24-hour service window) or whose opt-in was recorded, and then only with an approved template. Every message is delivered by one worker function (`sendMessage`) that re-checks, at send time: message state, suppression (email, domain, phone), withdrawn consent, human takeover or AI pause, mock-AI text on a real channel, WhatsApp rules, the send window and daily limits (unsolicited mail only), and a per-conversation lock. Messages that must wait are rescheduled, not failed. Every email carries the sender's identity and address, an AI disclosure when AI-written, an unsubscribe link and RFC 8058 one-click `List-Unsubscribe` headers.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/leads/:id/outreach` | `conversations:reply` | 202. Draft the first email (best reachable contact, cited facts, approved material only). Held for approval by default. Qualified leads in ACTIVE email campaigns get this automatically |
+| GET | `/conversations?channel=&mode=&status=&mine=&leadId=&cursor=` | `conversations:read` | Inbox: last message, pending approvals, owner |
+| GET | `/conversations/:id` | `conversations:read` | Messages (with meta: intent, guardrail results, mock flags), lead facts, follow-ups |
+| POST | `/conversations/:id/takeover` · `/release` · `/pause` | `conversations:reply` | HUMAN mode stops AI replies; release hands it back; taking over someone else's thread needs `conversations:takeover` |
+| POST | `/conversations/:id/messages` | `conversations:reply` | `{ body }`. A person replies (no AI disclosure); implies takeover and cancels pending AI drafts |
+| GET | `/approvals?status=&type=` | `approvals:decide` | Pending first emails, follow-ups and escalated replies, with the reason |
+| POST | `/approvals/:id/approve` | `approvals:decide` | `{ body?, subject?, note? }`. Edit then send. Refused while text still contains `[MOCK`. One decision per approval |
+| POST | `/approvals/:id/reject` | `approvals:decide` | `{ note }` |
+| GET | `/leads/:id/follow-ups` · POST `/follow-ups/:id/cancel` | `leads:read` / `conversations:reply` | Follow-ups stop on any real reply, opt-out or bounce |
+| GET · POST | `/suppressions` | `compliance:manage` | `{ kind: EMAIL/PHONE/DOMAIN, value, note? }` |
+| DELETE | `/suppressions/:id` | `compliance:manage` | Only MANUAL entries. Unsubscribes, opt-outs and bounces are permanent |
+| PUT | `/contacts/:id/consent` | `leads:write` | `{ status: GRANTED/WITHDRAWN, source }`. Records opt-in collected elsewhere (form, call); refused for suppressed contacts |
+| GET · POST | `/u/:token` | public | Unsubscribe. GET shows a confirm button (link scanners never unsubscribe anyone); POST (button or one-click) suppresses |
+| GET · POST | `/webhooks/whatsapp` | public, signed | Meta verify challenge; messages and delivery statuses. `X-Hub-Signature-256` is checked over the raw body; replays are ignored |
+| GET | `/integrations` | `integrations:manage` | Connected credentials (no secrets) and which channels are live or mock |
+| POST | `/integrations/google/connect` | `integrations:manage` | Returns the Google consent URL (one-time state, 10 min) |
+| GET | `/integrations/google/callback` | public | Stores the refresh token encrypted, redirects to the dashboard |
+| DELETE | `/integrations/google` | `integrations:manage` | Disconnect |
+| POST | `/dev/conversations/:id/simulate-inbound` | `conversations:reply` | **Development only** (404 in production): `{ text, subject?, from?, autoReply? }` simulates a prospect reply through the normal inbound path |
+
+Inbound handling (worker, no AI): bounces mark the address BOUNCED and suppress it; auto-replies are recorded and do not stop follow-ups; opt-out phrases from `outreach.policy` suppress the contact before any AI runs; replies from unknown senders are never answered automatically. AI replies are debounced 15 s, use approved knowledge only, and go to a person for pricing, negotiation, legal, anger, requests for a person, low confidence, guardrail hits (prices, timelines, guarantees, discounts, links not backed by approved material) or instruction-like text in the prospect's message.
+
+## Usage and costs
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/usage/summary` | `usage:read` | `aiMode` (mock/live), today and month spend vs limits (USD and INR), per-model breakdown |
+| GET | `/usage/logs?limit=&provider=` | `usage:read` | Individual calls |
+| GET | `/agents/queues` | `agents:read` | Job counts per queue (waiting, active, delayed, failed, completed) |
+
+## Error format
+
+```json
+{ "statusCode": 403, "message": "Missing permission: settings:manage" }
+```
+
+Common codes: `400` validation, `401` not signed in / bad token, `403` missing permission, `404` not found, `409` already exists, `429` rate limited.

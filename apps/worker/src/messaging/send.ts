@@ -1,0 +1,211 @@
+import type { AiService } from '@appzeto/ai';
+import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
+import { ChannelError } from '@appzeto/integrations';
+import { inSendWindow, inWhatsAppServiceWindow, nextSendWindowStart, PRE_CONTACT_STAGES, type WorkerEnv } from '@appzeto/shared';
+import type { Logger } from 'pino';
+import { DeferError } from '../runtime/agent-job';
+import type { ChannelProvider } from './channels';
+import { composeEmail, composeWhatsApp, unsubscribeUrl } from './compose';
+
+export interface SendDeps {
+  prisma: PrismaClient;
+  ai: AiService;
+  log: Logger;
+  channels: ChannelProvider;
+  env: WorkerEnv;
+}
+
+/** Kinds of outbound message, stored in Message.meta.kind. */
+export type OutboundKind = 'first_outreach' | 'follow_up' | 'reply' | 'human';
+
+export interface MessageMeta {
+  kind?: OutboundKind;
+  aiMock?: boolean;
+  approvedById?: string;
+  rfcMessageId?: string | null;
+  references?: string[];
+  channelMock?: boolean;
+  guardrails?: unknown;
+  followUpId?: string;
+  [k: string]: unknown;
+}
+
+const startOfUtcDay = () => new Date(new Date().setUTCHours(0, 0, 0, 0));
+
+/**
+ * The only code that delivers a message. Every gate is re-checked here at send time
+ * (state may have changed since the draft): message state, suppression, consent,
+ * takeover, AI pause, mock-AI safety, WhatsApp rules, send window, daily caps, lock.
+ * Returns what happened; throws DeferError to wait, or a retryable error to retry.
+ */
+export async function sendMessage(deps: SendDeps, messageId: string) {
+  const { prisma } = deps;
+  const msg = await prisma.message.findUnique({
+    where: { id: messageId },
+    include: { conversation: { include: { contact: true, lead: { include: { company: { select: { domain: true, name: true } }, campaign: true } } } } },
+  });
+  if (!msg) return { skipped: 'message deleted' };
+  if (msg.status !== 'QUEUED') return { skipped: `message is ${msg.status}` };
+  const conv = msg.conversation;
+  const contact = conv.contact;
+  const lead = conv.lead;
+  const meta = (msg.meta ?? {}) as MessageMeta;
+  const isAi = msg.authorType === 'AI';
+  const policy = await deps.ai.settings.get('outreach.policy');
+
+  const reject = async (reason: string) => {
+    await prisma.message.update({ where: { id: msg.id }, data: { status: 'REJECTED', error: reason.slice(0, 500) } });
+    if (meta.followUpId) await prisma.followUp.update({ where: { id: meta.followUpId }, data: { status: 'SKIPPED', skipReason: reason.slice(0, 300) } }).catch(() => undefined);
+    deps.log.info({ messageId, reason }, 'message not sent');
+    return { rejected: reason };
+  };
+
+  // ── Compliance gates ──
+  if (!contact) return reject('No contact on this conversation');
+  const suppressed = await findSuppression(prisma, { email: contact.email, phoneE164: contact.phoneE164, domain: lead.company.domain });
+  if (suppressed) return reject(`Suppressed (${suppressed.reason})`);
+  if (contact.consentStatus === 'WITHDRAWN') return reject('Contact withdrew consent');
+  // A draft a person approved may go out even after the thread was handed to a human.
+  const humanApproved = Boolean(meta.approvedById);
+  if (isAi && !humanApproved && conv.mode !== 'AI') return reject(`A person handles this conversation (mode ${conv.mode})`);
+  if (isAi && !humanApproved && lead.aiPaused) return reject('AI is paused for this lead');
+  if (conv.mode === 'PAUSED') return reject('Conversation is paused');
+  if (lead.stage === 'DISQUALIFIED' || lead.stage === 'LOST') return reject(`Lead is ${lead.stage}`);
+
+  const isWhatsApp = conv.channel === 'WHATSAPP';
+  const emailChannel = isWhatsApp ? null : await deps.channels.email();
+  const waChannel = isWhatsApp ? deps.channels.whatsapp() : null;
+  const channelIsMock = (emailChannel ?? waChannel)!.isMock;
+  // Text from the mock AI must never reach a real person unless someone approved it.
+  if (isAi && meta.aiMock && !channelIsMock && !meta.approvedById) return reject('Mock AI text cannot be sent on a real channel without human approval');
+
+  if (!isWhatsApp) {
+    if (!contact.email) return reject('Contact has no email address');
+    if (contact.emailStatus === 'BOUNCED' || contact.emailStatus === 'INVALID') return reject(`Email address is ${contact.emailStatus}`);
+  } else {
+    if (!contact.phoneE164) return reject('Contact has no WhatsApp number');
+    // Free-form messages only inside the 24h window the contact opened; never cold WhatsApp.
+    if (!inWhatsAppServiceWindow(conv.lastInboundAt)) {
+      if (contact.consentStatus !== 'GRANTED') return reject('Outside the WhatsApp 24-hour window and no recorded opt-in');
+      if (!policy.whatsappTemplate) return reject('Outside the WhatsApp 24-hour window: an approved template is required (outreach.policy.whatsappTemplate)');
+    }
+  }
+
+  // ── Pacing (unsolicited messages only; replies to the prospect go out immediately) ──
+  const unsolicited = meta.kind === 'first_outreach' || meta.kind === 'follow_up';
+  if (unsolicited) {
+    if (!inSendWindow(policy.sendWindow)) throw new DeferError(nextSendWindowStart(policy.sendWindow), 'Outside the send window');
+    const sentToday = await prisma.message.count({ where: { direction: 'OUTBOUND', status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: startOfUtcDay() }, conversation: { channel: 'EMAIL' }, authorType: 'AI' } });
+    if (!isWhatsApp && sentToday >= policy.maxEmailsPerDay) {
+      const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);
+      throw new DeferError(nextSendWindowStart(policy.sendWindow, tomorrow), `Daily email limit (${policy.maxEmailsPerDay}) reached`);
+    }
+    if (meta.kind === 'first_outreach' && lead.campaign) {
+      const campaignToday = await prisma.message.count({
+        where: { sentAt: { gte: startOfUtcDay() }, meta: { path: ['kind'], equals: 'first_outreach' }, conversation: { lead: { campaignId: lead.campaign.id } } },
+      });
+      if (campaignToday >= lead.campaign.dailyOutreachLimit) {
+        const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);
+        throw new DeferError(nextSendWindowStart(policy.sendWindow, tomorrow), `Campaign daily outreach limit (${lead.campaign.dailyOutreachLimit}) reached`);
+      }
+    }
+  }
+
+  // ── Lock + claim: never two senders, never a double send ──
+  const lock = await acquireConversationLock(prisma, conv.id);
+  if (!lock) throw new DeferError(new Date(Date.now() + 30_000), 'Conversation is locked by another sender');
+  try {
+    const claim = await prisma.message.updateMany({ where: { id: msg.id, status: 'QUEUED', OR: [{ error: null }, { error: { not: 'SENDING' } }] }, data: { error: 'SENDING' } });
+    if (claim.count === 0) {
+      // A previous attempt stopped mid-send: the provider may have accepted it. Do not risk a duplicate.
+      await prisma.message.update({ where: { id: msg.id }, data: { status: 'FAILED', error: 'Send outcome unknown (worker stopped while sending). Check the mailbox before resending.' } });
+      return { failed: 'outcome unknown' };
+    }
+
+    let externalId: string;
+    let threadId = conv.externalThreadId;
+    let rfcMessageId: string | null = null;
+    try {
+      if (emailChannel) {
+        const lastInbound = await prisma.message.findFirst({ where: { conversationId: conv.id, direction: 'INBOUND' }, orderBy: { createdAt: 'desc' }, select: { meta: true } });
+        const lastAny = await prisma.message.findFirst({ where: { conversationId: conv.id, status: { in: ['SENT', 'DELIVERED', 'READ', 'RECEIVED'] } }, orderBy: { createdAt: 'desc' }, select: { meta: true } });
+        const parent = ((lastInbound ?? lastAny)?.meta ?? {}) as MessageMeta;
+        const unsub = unsubscribeUrl(deps.env.API_PUBLIC_URL, deps.env.ENCRYPTION_KEY, `email:${contact.emailNormalized ?? contact.email}`, contact.id);
+        const { text, html } = composeEmail(msg.body, {
+          senderName: policy.senderName,
+          aiDisclosure: policy.aiDisclosure,
+          companyLegalName: policy.companyLegalName,
+          companyAddress: policy.companyAddress,
+          unsubscribeUrl: unsub,
+          aiWritten: isAi,
+        });
+        const subject = conv.subject ?? 'Hello from Appzeto';
+        const result = await emailChannel.send({
+          to: contact.email!,
+          toName: contact.fullName,
+          fromName: policy.senderName,
+          subject: threadId && !/^re:/i.test(subject) && meta.kind !== 'first_outreach' ? `Re: ${subject}` : subject,
+          text,
+          html,
+          threadId,
+          inReplyTo: parent.rfcMessageId ?? null,
+          references: [...(parent.references ?? []), ...(parent.rfcMessageId ? [parent.rfcMessageId] : [])].slice(-10),
+          listUnsubscribeUrl: unsub,
+          listUnsubscribeMailto: emailChannel.isMock ? null : emailChannel.address,
+          idempotencyKey: msg.idempotencyKey ?? msg.id,
+        });
+        externalId = result.externalId;
+        threadId = result.threadId;
+        rfcMessageId = result.rfcMessageId;
+      } else {
+        const firstAi = (await prisma.message.count({ where: { conversationId: conv.id, authorType: 'AI', status: { in: ['SENT', 'DELIVERED', 'READ'] } } })) === 0;
+        const r = inWhatsAppServiceWindow(conv.lastInboundAt)
+          ? await waChannel!.sendText(contact.phoneE164!, composeWhatsApp(msg.body, isAi, firstAi))
+          : await waChannel!.sendTemplate(contact.phoneE164!, policy.whatsappTemplate!.name, policy.whatsappTemplate!.language, [contact.fullName ?? 'there']);
+        externalId = r.externalId;
+        threadId = contact.phoneE164;
+      }
+    } catch (err) {
+      const retryable = err instanceof ChannelError ? err.retryable : true;
+      await prisma.message.update({ where: { id: msg.id }, data: retryable ? { error: null } : { status: 'FAILED', error: (err as Error).message.slice(0, 500) } });
+      if (retryable) throw err;
+      return { failed: (err as Error).message };
+    }
+
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.message.update({
+        where: { id: msg.id },
+        data: { status: 'SENT', externalId, sentAt: now, error: null, meta: { ...meta, rfcMessageId, channelMock: channelIsMock } as Prisma.InputJsonValue },
+      });
+      await tx.conversation.update({ where: { id: conv.id }, data: { externalThreadId: threadId, lastMessageAt: now, status: 'WAITING_PROSPECT' } });
+      await tx.lead.update({
+        where: { id: lead.id },
+        data: { lastContactedAt: now, ...((PRE_CONTACT_STAGES as readonly string[]).includes(lead.stage) ? { stage: 'CONTACTED' } : {}) },
+      });
+      if (meta.followUpId) await tx.followUp.update({ where: { id: meta.followUpId }, data: { status: 'SENT', messageId: msg.id } });
+      // After an unsolicited email, schedule the next follow-up (stops automatically on reply).
+      if (unsolicited && !isWhatsApp) {
+        const sentFollowUps = await tx.followUp.count({ where: { conversationId: conv.id, status: 'SENT' } });
+        if (sentFollowUps < policy.maxFollowUps) {
+          const exists = await tx.followUp.findFirst({ where: { conversationId: conv.id, status: { in: ['SCHEDULED', 'PENDING_APPROVAL'] } } });
+          if (!exists) {
+            await tx.followUp.create({
+              data: {
+                leadId: lead.id,
+                conversationId: conv.id,
+                channel: 'EMAIL',
+                sequenceStep: sentFollowUps + 1,
+                scheduledFor: new Date(now.getTime() + policy.minDaysBetweenFollowUps * 86_400_000),
+                reason: sentFollowUps + 1 === policy.maxFollowUps ? 'Final polite follow-up' : `Follow-up ${sentFollowUps + 1} (no reply yet)`,
+              },
+            });
+          }
+        }
+      }
+    });
+    return { sent: true, externalId, channel: conv.channel, mock: channelIsMock };
+  } finally {
+    await releaseConversationLock(prisma, conv.id, lock);
+  }
+}

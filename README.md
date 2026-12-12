@@ -1,0 +1,54 @@
+# Appzeto AI
+
+Autonomous, agentic sales and business-development platform for [Appzeto](https://appzeto.com). It discovers businesses with real buying intent, researches and audits their websites, matches them to Appzeto's products, qualifies them, talks to them, and books meetings for the sales team, inside strict cost, safety and compliance limits.
+
+> **Status: Stage 6 of 9 done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression) all work. Meetings and the dashboard come in later stages. See [docs/architecture.md §9](docs/architecture.md#9-milestones).
+>
+> **AI modes:** `AI_MODE=mock` (default) uses a clearly labelled fake provider: keyword-style embeddings and canned `[MOCK]` answers, no cost, no network. `AI_MODE=live` + `OPENAI_API_KEY` uses OpenAI. After switching, call `POST /api/v1/knowledge/reindex-all`.
+>
+> **Discovery modes:** with `BRAVE_SEARCH_API_KEY` / `GOOGLE_PLACES_API_KEY` set, discovery uses the real APIs (quota-limited in settings `discovery.quotas`). `DISCOVERY_MOCK=true` uses fictional businesses on reserved `.invalid` domains served from built-in fixtures; no real business is contacted. With neither, discovery reports that no provider is configured.
+>
+> **Browser:** Playwright's bundled Chromium in Docker. On Windows with Smart App Control the bundled Chromium is blocked, so set `BROWSER_CHANNEL=chrome` to use installed Google Chrome.
+
+## Documentation
+
+| Doc | Contents |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Verified Appzeto offerings, system design, agent workflows, dependencies, costs, security, milestones, blockers |
+| [docs/decisions.md](docs/decisions.md) | Architecture decision records |
+| [docs/database.md](docs/database.md) | ER diagram, table groups, idempotency, vector search |
+| [docs/api.md](docs/api.md) | REST endpoints available so far |
+
+## Local development
+
+Requirements: Node 22+, pnpm 10, Docker Desktop.
+
+```powershell
+pnpm install
+copy .env.example .env      # then fill in secrets (see comments in the file)
+pnpm db:up                  # Postgres + pgvector, Redis
+pnpm db:deploy              # apply migrations
+pnpm db:seed                # roles, first admin, settings, Appzeto catalogue
+pnpm build
+pnpm dev                    # API on :4000, worker
+```
+
+Check it is running: `http://localhost:4000/health/ready` should return `{"status":"ok","database":"ok","redis":"ok"}`.
+
+## Layout
+
+```
+apps/api          NestJS REST API (auth, RBAC, settings, catalogue, knowledge, campaigns, leads, usage)
+apps/worker       BullMQ worker: agent runtime, browser pool + crawler, discovery and research agents, scheduler
+packages/shared   env validation, permissions, queues, scoring engine, crypto, SSRF-safe fetch
+packages/ai       OpenAI/mock providers, model routing, budget guard, tool registry, RAG
+packages/integrations  Brave Search, Google Places, Hunter clients + labelled mock discovery
+packages/database Prisma schema, migrations, seed, company/lead dedupe helpers
+docs/             architecture, decisions, database, API
+```
+
+## Tests
+
+```powershell
+pnpm test
+```

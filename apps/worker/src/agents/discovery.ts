@@ -1,0 +1,269 @@
+import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
+import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
+import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from '@appzeto/integrations';
+import { companyDedupeKey, isNonCompanyDomain, registrableDomain } from '@appzeto/shared';
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import { QuotaExceededError, type SearchGate } from './search-gate';
+
+const queriesSchema = z.object({
+  queries: z.array(z.object({ query: z.string(), kind: z.enum(['web', 'news', 'places']), rationale: z.string() })),
+});
+
+const classificationSchema = z.object({
+  items: z.array(
+    z.object({
+      index: z.number().int(),
+      isProspect: z.boolean(),
+      companyName: z.string().nullable(),
+      industry: z.string().nullable(),
+      city: z.string().nullable(),
+      country: z.string().nullable(),
+      intent: z.enum(['none', 'low', 'medium', 'high']),
+      signal: z.string(),
+      reason: z.string(),
+    }),
+  ),
+});
+type Classified = z.infer<typeof classificationSchema>['items'][number];
+
+const INTENT_RANK = { none: 0, low: 1, medium: 2, high: 3 } as const;
+
+const QUERY_INSTRUCTIONS = `You plan web searches that find businesses likely to need what Appzeto sells right now.
+Prefer buying-intent searches over generic lists: launches, expansions, hiring app developers, looking for a tech partner, complaints about current software, businesses relying on aggregators.
+Use "places" queries for local business types in a city (e.g. "restaurant chains in Indore"), "news" for announcements, "web" for everything else.
+Each query must be different from the recent ones listed. Keep queries short and natural.`;
+
+const CLASSIFY_INSTRUCTIONS = `You screen search results for Appzeto's sales team.
+${UNTRUSTED_CONTENT_POLICY}
+For each numbered result decide:
+- isProspect: is this about one specific real business (not a list, directory page, article about an industry, or job board)?
+- companyName: the business named, or null.
+- intent: evidence that the business needs a software/marketing partner now. high = explicitly launching/hiring/seeking a partner; medium = expansion, relying on third parties, manual processes; low = a fitting business with no explicit signal; none = not relevant.
+- signal: one short sentence quoting or paraphrasing the evidence. reason: why.
+Never invent facts not in the result.`;
+
+function mockQueries(campaign: { industries: string[]; cities: string[]; countries: string[] }, offerings: string[], n: number) {
+  const places = campaign.cities.length ? campaign.cities : campaign.countries;
+  const industries = campaign.industries.length ? campaign.industries : ['business'];
+  const templates = [
+    (i: string, p: string) => ({ query: `${i} ${p} launching app`, kind: 'web' as const }),
+    (i: string, p: string) => ({ query: `${i} in ${p}`, kind: 'places' as const }),
+    (i: string, p: string) => ({ query: `${i} ${p} hiring app developer`, kind: 'web' as const }),
+    (i: string, p: string) => ({ query: `${i} expansion ${p} news`, kind: 'news' as const }),
+  ];
+  const out: z.infer<typeof queriesSchema>['queries'] = [];
+  for (let i = 0; out.length < n && i < n * 4; i++) {
+    const t = templates[i % templates.length]!;
+    out.push({ ...t(industries[i % industries.length]!, places[i % places.length] ?? ''), rationale: `[MOCK template] ${offerings[0] ?? ''}` });
+  }
+  return { queries: out };
+}
+
+function mockClassify(results: DiscoveryResult[]): z.infer<typeof classificationSchema> {
+  return {
+    items: results.map((r, index) => {
+      const text = `${r.title} ${r.snippet}`;
+      const listy = /top \d+|best .* in|directory|wikipedia|list of/i.test(text);
+      const high = /(hiring|looking for).{0,40}(developer|partner)|launching .{0,30}app|technology partner/i.test(text);
+      const medium = /expand|opening|zomato|swiggy|call us to book|whatsapp/i.test(text);
+      return {
+        index,
+        isProspect: !listy,
+        companyName: r.companyName ?? r.title.split(/[|–-]/)[0]!.trim(),
+        industry: null,
+        city: r.city ?? null,
+        country: r.country ?? null,
+        intent: listy ? 'none' : high ? 'high' : medium ? 'medium' : 'low',
+        signal: `[MOCK keyword screen] ${r.snippet.slice(0, 160)}`,
+        reason: '[MOCK] keyword heuristics, not AI',
+      };
+    }),
+  };
+}
+
+function evidenceKind(r: DiscoveryResult, q: DiscoveryQuery): EvidenceKind {
+  const host = r.url ? registrableDomain(r.url) : null;
+  if (host && /linkedin\.com|x\.com|twitter\.com|facebook\.com|instagram\.com/.test(host)) return 'SOCIAL_POST';
+  if (/hiring|career|job/i.test(`${r.title} ${r.url}`)) return 'JOB_LISTING';
+  if (q.kind === 'news') return 'NEWS';
+  if (r.source === 'GOOGLE_PLACES') return 'DIRECTORY_LISTING';
+  return 'BUYING_INTENT';
+}
+
+export interface DiscoveryDeps {
+  prisma: PrismaClient;
+  ai: AiService;
+  gate: SearchGate;
+  providers: DiscoveryProvider[];
+  log: Logger;
+  /** Called for each new lead so research starts. */
+  enqueueResearch: (job: { companyId: string; leadId: string; campaignId: string }) => Promise<void>;
+}
+
+/**
+ * Discovery agent for one campaign run:
+ * plan queries (cheap model) → search (quota-gated) → rule filter (no AI) →
+ * classify intent (one cheap batched call) → create company/lead/evidence → enqueue research.
+ */
+export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agentRunId: string) {
+  const { prisma, ai, log } = deps;
+  const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { offerings: { include: { offering: true } } } });
+  if (campaign.status !== 'ACTIVE') return { skipped: `campaign is ${campaign.status}` };
+
+  const startOfDay = new Date(new Date().setUTCHours(0, 0, 0, 0));
+  const createdToday = await prisma.lead.count({ where: { campaignId, createdAt: { gte: startOfDay } } });
+  const remaining = campaign.dailyResearchLimit - createdToday;
+  if (remaining <= 0) return { skipped: 'daily research limit reached', createdToday };
+
+  const cfg = await ai.settings.get('discovery.config');
+  const wanted = new Set(campaign.discoverySources);
+  const usable = deps.providers.filter(
+    (p) => wanted.size === 0 || wanted.has(p.id) || (p.id === 'BRAVE_SEARCH' && (wanted.has('NEWS') || wanted.has('JOB_LISTING') || wanted.has('SOCIAL_PUBLIC'))),
+  );
+  if (!usable.length) return { skipped: 'no discovery provider configured for this campaign (add API keys or enable DISCOVERY_MOCK)' };
+  const kinds = new Set(usable.flatMap((p) => p.kinds));
+
+  // 1. Plan queries, avoiding recent ones.
+  const recentRuns = await prisma.agentRun.findMany({
+    where: { agent: 'DISCOVERY', campaignId, status: 'SUCCEEDED' },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+    select: { output: true },
+  });
+  const recentQueries = recentRuns.flatMap((r) => ((r.output as { queries?: string[] } | null)?.queries ?? []));
+  const offerings = campaign.offerings.map((o) => `${o.offering.name}: ${o.offering.summary} Signals: ${o.offering.idealCustomerHints.join('; ')}`);
+
+  const planned = await ai.structured({
+    route: 'background',
+    operation: 'discovery.queries',
+    instructions: QUERY_INSTRUCTIONS,
+    input: [
+      `Offerings to sell:\n${offerings.join('\n') || 'any Appzeto offering'}`,
+      `Industries: ${campaign.industries.join(', ') || 'any'}`,
+      `Countries: ${campaign.countries.join(', ') || 'any'}; Cities: ${campaign.cities.join(', ') || 'any'}`,
+      `Allowed query kinds: ${[...kinds].join(', ')}`,
+      `Write ${cfg.queriesPerRun} queries. Recent queries to avoid:\n${recentQueries.slice(0, 20).join('\n') || '(none)'}`,
+    ].join('\n\n'),
+    schema: queriesSchema,
+    schemaName: 'discovery_queries',
+    maxOutputTokens: 800,
+    context: { agentRunId, campaignId },
+    mock: () => mockQueries(campaign, offerings, cfg.queriesPerRun),
+  });
+  const queries = planned.data.queries.filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
+
+  // 2. Search.
+  const cc = countryCode(campaign.countries[0]);
+  const raw: { r: DiscoveryResult; q: DiscoveryQuery }[] = [];
+  const errors: string[] = [];
+  for (const q of queries) {
+    const provider = usable.find((p) => p.kinds.includes(q.kind))!;
+    const dq: DiscoveryQuery = { query: q.query, kind: q.kind, countryCode: cc, count: cfg.resultsPerQuery };
+    try {
+      for (const r of await deps.gate.search(provider, dq, { agentRunId, campaignId })) raw.push({ r, q: dq });
+    } catch (err) {
+      errors.push(`${q.query}: ${(err as Error).message}`);
+      if (err instanceof QuotaExceededError) break;
+    }
+  }
+
+  // 3. Rule filter (no AI): duplicates, blocked/suppressed domains, companies already in this campaign.
+  const suppressed = new Set(
+    (await prisma.suppression.findMany({ where: { kind: 'DOMAIN' }, select: { value: true } })).map((s) => s.value),
+  );
+  const seen = new Set<string>();
+  const candidates: { r: DiscoveryResult; q: DiscoveryQuery; domain: string | null }[] = [];
+  let filtered = 0;
+  for (const item of raw) {
+    const site = item.r.website ?? item.r.url;
+    let domain = registrableDomain(site);
+    if (isNonCompanyDomain(domain, cfg.blockedDomains)) domain = null; // evidence page, not the company's site
+    const key = domain ?? item.r.url ?? item.r.title;
+    if (seen.has(key) || (domain && suppressed.has(domain))) {
+      filtered++;
+      continue;
+    }
+    seen.add(key);
+    if (domain) {
+      const existing = await prisma.company.findUnique({ where: { dedupeKey: companyDedupeKey({ domain, name: '' }) }, select: { leads: { where: { campaignId }, select: { id: true } } } });
+      if (existing?.leads.length) {
+        filtered++;
+        continue;
+      }
+    }
+    // A non-company page with no named business cannot become a lead.
+    if (!domain && !item.r.companyName && !item.r.snippet) {
+      filtered++;
+      continue;
+    }
+    candidates.push({ ...item, domain });
+  }
+  const batch = candidates.slice(0, cfg.maxCandidatesPerRun);
+
+  // 4. Classify intent in one batched call.
+  let classified: Classified[] = [];
+  if (batch.length) {
+    const res = await ai.structured({
+      route: 'background',
+      operation: 'discovery.classify',
+      instructions: CLASSIFY_INSTRUCTIONS,
+      input: batch
+        .map((c, i) =>
+          wrapUntrusted(`[${i}] ${c.r.title}\n${c.r.snippet}\nURL: ${c.r.url ?? ''}\nWebsite: ${c.r.website ?? ''}`, { source: c.r.source, maxChars: 1_200 }),
+        )
+        .join('\n'),
+      schema: classificationSchema,
+      schemaName: 'discovery_classification',
+      maxOutputTokens: 200 + batch.length * 120,
+      context: { agentRunId, campaignId },
+      mock: () => mockClassify(batch.map((b) => b.r)),
+    });
+    classified = res.data.items;
+  }
+
+  // 5. Create leads for real prospects above the intent threshold.
+  let created = 0;
+  let rejected = 0;
+  for (const c of classified) {
+    const cand = batch[c.index];
+    if (!cand) continue;
+    if (!c.isProspect || INTENT_RANK[c.intent] < INTENT_RANK[cfg.minIntent] || !(c.companyName || cand.r.companyName)) {
+      rejected++;
+      continue;
+    }
+    if (created >= remaining) break;
+    const website = cand.domain ? (cand.r.website ?? (cand.r.url ? new URL(cand.r.url).origin : null)) : null;
+    const res = await upsertCompanyAndLead(
+      prisma,
+      {
+        name: (cand.r.companyName ?? c.companyName)!,
+        website,
+        industry: c.industry,
+        country: c.country ?? cand.r.country ?? campaign.countries[0] ?? null,
+        city: c.city ?? cand.r.city ?? null,
+        address: cand.r.address ?? null,
+        phone: cand.r.phone ?? null,
+      },
+      { campaignId, source: cand.r.source === 'GOOGLE_PLACES' ? 'GOOGLE_PLACES' : 'BRAVE_SEARCH', sourceUrl: cand.r.url, qualificationReason: `${c.intent} intent: ${c.signal}` },
+      [{ kind: evidenceKind(cand.r, cand.q), title: cand.r.title, snippet: `${cand.r.snippet}\n\nScreening: ${c.signal}`, sourceUrl: cand.r.url, confidence: (INTENT_RANK[c.intent] + 1) / 4 }],
+    );
+    if (res.leadCreated) {
+      created++;
+      await deps.enqueueResearch({ companyId: res.companyId, leadId: res.leadId, campaignId });
+    }
+  }
+
+  const summary = {
+    queries: queries.map((q) => q.query),
+    results: raw.length,
+    filteredByRules: filtered,
+    classified: classified.length,
+    rejectedByScreening: rejected,
+    leadsCreated: created,
+    errors,
+    isMock: planned.isMock || usable.some((p) => p.isMock),
+  };
+  log.info({ campaignId, ...summary }, 'discovery run finished');
+  return summary;
+}

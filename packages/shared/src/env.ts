@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+const emptyToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const optionalString = z.preprocess(emptyToUndefined, z.string().optional());
+
+/** Variables every process needs. */
+export const baseEnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url(),
+  ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY must be 32 bytes, base64 encoded'),
+  AI_MODE: z.enum(['mock', 'live']).default('mock'),
+  OPENAI_API_KEY: optionalString,
+  USD_INR_RATE: z.coerce.number().positive().default(88),
+  /** Screenshots and reports (worker writes, API serves). Relative paths are resolved from the repo root. */
+  STORAGE_DIR: z.string().default('./storage'),
+  /** Public base URL of the API (unsubscribe links, OAuth callbacks, webhooks). */
+  API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+  /** true = email/WhatsApp go to a labelled mock outbox even if credentials exist. */
+  CHANNELS_MOCK: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  WHATSAPP_PHONE_NUMBER_ID: optionalString,
+  WHATSAPP_ACCESS_TOKEN: optionalString,
+  /** Graph API version, e.g. "v23.0". Required for WhatsApp: use the current one from Meta's changelog. */
+  WHATSAPP_GRAPH_API_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).optional()),
+});
+
+export const apiEnvSchema = baseEnvSchema.extend({
+  API_PORT: z.coerce.number().int().positive().default(4000),
+  DASHBOARD_URL: z.string().default('http://localhost:3000'),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  JWT_REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(14),
+  WHATSAPP_APP_SECRET: optionalString,
+  WHATSAPP_VERIFY_TOKEN: optionalString,
+});
+
+export const workerEnvSchema = baseEnvSchema.extend({
+  BROWSER_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  /** Empty = Playwright's bundled Chromium (Docker/VPS). "chrome" or "msedge" = installed browser (useful on Windows). */
+  BROWSER_CHANNEL: z.preprocess(emptyToUndefined, z.enum(['chrome', 'msedge']).optional()),
+  /** Use the clearly labelled mock discovery provider even when real keys are set. */
+  DISCOVERY_MOCK: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
+  BRAVE_SEARCH_API_KEY: optionalString,
+  GOOGLE_PLACES_API_KEY: optionalString,
+  HUNTER_API_KEY: optionalString,
+});
+
+export type BaseEnv = z.infer<typeof baseEnvSchema>;
+export type ApiEnv = z.infer<typeof apiEnvSchema>;
+export type WorkerEnv = z.infer<typeof workerEnvSchema>;
+
+/**
+ * Parse process.env against a schema and fail fast with a readable message.
+ * Secrets are never echoed: only variable names and problems are printed.
+ */
+export function loadEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessEnv = process.env): z.infer<S> {
+  const result = schema.safeParse(source);
+  if (!result.success) {
+    const problems = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${problems}`);
+  }
+  const env = result.data as z.infer<S> & BaseEnv;
+  if (env.AI_MODE === 'live' && !env.OPENAI_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  - OPENAI_API_KEY: required when AI_MODE=live');
+  }
+  return env;
+}

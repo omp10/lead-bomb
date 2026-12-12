@@ -1,0 +1,28 @@
+{
+  "name": "appzeto-ai",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Autonomous agentic sales and business development platform for Appzeto",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "generate": "pnpm --filter @appzeto/database generate",
+    "build": "pnpm generate && pnpm -r --workspace-concurrency=1 run build",
+    "dev": "pnpm -r --parallel --filter ./apps/* run dev",
+    "typecheck": "pnpm generate && pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f docker-compose.dev.yml down",
+    "db:migrate": "pnpm --filter @appzeto/database migrate:dev",
+    "db:deploy": "pnpm --filter @appzeto/database migrate:deploy",
+    "db:seed": "pnpm --filter @appzeto/database seed",
+    "db:studio": "pnpm --filter @appzeto/database studio"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

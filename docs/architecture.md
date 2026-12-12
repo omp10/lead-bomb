@@ -1,6 +1,6 @@
 # Appzeto AI — System Architecture
 
-Status: **Stages 0–6 complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
+Status: **Stages 0–7 complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations, meetings). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
 
 ---
 

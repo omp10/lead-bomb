@@ -8,3 +8,4 @@ export * from './url-guard';
 export * from './domains';
 export * from './qualification';
 export * from './outreach';
+export * from './meetings';

@@ -11,7 +11,7 @@ import { SearchGate } from './agents/search-gate';
 import { BrowserPool } from './browser/pool';
 import { ChannelProvider } from './messaging/channels';
 import { createDocumentProcessor } from './processors/document';
-import { createConversationProcessor, createFollowUpProcessor, createOutreachProcessor } from './processors/messaging';
+import { createConversationProcessor, createFollowUpProcessor, createMeetingProcessor, createOutreachProcessor } from './processors/messaging';
 import { createAuditProcessor, createDiscoveryProcessor, createQualificationProcessor, createResearchProcessor } from './processors/pipeline';
 import { createSystemProcessor } from './processors/system';
 import { AgentControl } from './runtime/agent-control';
@@ -75,9 +75,10 @@ async function main() {
   const conversationQueue = queue(QUEUES.CONVERSATION_INBOUND);
   const outreachQueue = queue(QUEUES.OUTREACH);
   const followUpQueue = queue(QUEUES.FOLLOW_UP);
+  const meetingQueue = queue(QUEUES.MEETING);
   const storageDir = path.resolve(repoRoot, env.STORAGE_DIR);
   const pipelineDeps = { prisma, ai, control, log, gate, pool, providers, researchQueue, auditQueue, qualificationQueue, outreachQueue, storageDir };
-  const messagingDeps = { prisma, ai, control, log, env, channels, conversationQueue, outreachQueue, followUpQueue, qualificationQueue };
+  const messagingDeps = { prisma, ai, control, log, env, channels, conversationQueue, outreachQueue, followUpQueue, qualificationQueue, meetingQueue };
 
   // Only queues with a real processor are registered. Later stages add theirs here.
   const processors: Partial<Record<QueueName, Processor>> = {
@@ -90,6 +91,7 @@ async function main() {
     [QUEUES.CONVERSATION_INBOUND]: createConversationProcessor(messagingDeps),
     [QUEUES.OUTREACH]: createOutreachProcessor(messagingDeps),
     [QUEUES.FOLLOW_UP]: createFollowUpProcessor(messagingDeps),
+    [QUEUES.MEETING]: createMeetingProcessor(messagingDeps),
   };
 
   const workers = Object.entries(processors).map(([name, processor]) => {
@@ -112,6 +114,7 @@ async function main() {
   await systemQueue.upsertJobScheduler('campaign-tick', { every: 15 * 60_000 }, { name: 'campaign-tick', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
 
   await followUpQueue.upsertJobScheduler('follow-up-tick', { every: 5 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });
+  await meetingQueue.upsertJobScheduler('meetings-tick', { every: 15 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.MEETING } });
   await conversationQueue.upsertJobScheduler('gmail-poll', { every: 2 * 60_000 }, { name: 'gmail-poll', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
 
   log.info({ queues: Object.keys(processors) }, 'worker started');
@@ -128,7 +131,7 @@ async function main() {
     // close() waits for active jobs to finish; new jobs are not picked up.
     await Promise.allSettled(workers.map((w) => w.close()));
     await pool.close();
-    await Promise.allSettled([systemQueue, discoveryQueue, researchQueue, auditQueue, qualificationQueue, conversationQueue, outreachQueue, followUpQueue].map((q) => q.close()));
+    await Promise.allSettled([systemQueue, discoveryQueue, researchQueue, auditQueue, qualificationQueue, conversationQueue, outreachQueue, followUpQueue, meetingQueue].map((q) => q.close()));
     await connection.quit();
     await prisma.$disconnect();
     clearTimeout(timer);

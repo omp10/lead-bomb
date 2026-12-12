@@ -154,6 +154,22 @@ Email is the only cold channel. WhatsApp is used only with contacts who messaged
 
 Inbound handling (worker, no AI): bounces mark the address BOUNCED and suppress it; auto-replies are recorded and do not stop follow-ups; opt-out phrases from `outreach.policy` suppress the contact before any AI runs; replies from unknown senders are never answered automatically. AI replies are debounced 15 s, use approved knowledge only, and go to a person for pricing, negotiation, legal, anger, requests for a person, low confidence, guardrail hits (prices, timelines, guarantees, discounts, links not backed by approved material) or instruction-like text in the prospect's message.
 
+## Meetings
+
+Times are offered by code, never by the model: free slots come from Google Calendar free/busy (plus every meeting we already booked), inside `meetings.config` working hours, after the notice period, with buffers, spread over different days, and shown in the prospect's time zone. When a prospect asks for a call, the AI writes one friendly line and the numbered slots are appended to it. A meeting is booked only when the prospect's own message picks one of the offered numbers (the model must quote their words, and the quote is checked); free/busy is checked again before booking, and a taken slot is re-offered. Booking creates the calendar event with a Google Meet link and an invite, sends a confirmation, moves the lead to MEETING_BOOKED, schedules reminders (`reminderHoursBefore`) and writes a briefing for the rep. If the lead already has an upcoming meeting, a new pick moves it instead of creating a second one. With `requireApprovalToBook` a person approves each booking (MEETING approval) after the prospect picks. Without Google connected, development uses a labelled mock calendar (`meet.invalid` links).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/meetings?from=&to=&status=&leadId=&limit=` | `leads:read` | Own meetings and leads, or all with `leads:read_all` |
+| GET | `/meetings/:id` | `leads:read` | With lead, contact, organizer, briefing |
+| POST | `/conversations/:id/propose-meeting` | `meetings:manage` | 202. Offers free slots to the prospect in the thread |
+| POST | `/meetings/:id/cancel` | `meetings:manage` | `{ reason, notifyProspect? }`. Deletes the calendar event (Google emails the attendee) and tells the prospect |
+| POST | `/meetings/:id/outcome` | `meetings:manage` | `{ status: COMPLETED/NO_SHOW, note? }`. Only after the start time; the note goes on the lead |
+| POST | `/meetings/:id/briefing` | `meetings:manage` | 202. Regenerate the briefing |
+| POST | `/approvals/:id/approve` | `approvals:decide` | For MEETING approvals: books (or moves) the slot the prospect picked |
+
+Prospect-driven: "can we move it?" gets fresh slots, and their pick moves the event (old reminders are ignored); "cancel" goes to a person. The worker asks the organizer for the outcome 30 minutes after each meeting ends. Google must be (re)connected with the calendar scopes; `GET /integrations` shows `calendar: google | mock | reconnect …`.
+
 ## Usage and costs
 
 | Method | Path | Permission | Notes |

@@ -80,3 +80,15 @@ describe('WhatsApp webhook', () => {
     expect(parseWhatsAppWebhook({})).toEqual([]);
   });
 });
+
+describe('calendar', () => {
+  it('builds valid, stable Google event ids (base32hex, 5–1024 chars)', async () => {
+    const { calendarEventId, MockCalendarProvider } = await import('./calendar');
+    const id = calendarEventId('meeting-cmxk8abc');
+    expect(id).toMatch(/^[a-v0-9]{5,1024}$/);
+    expect(calendarEventId('meeting-cmxk8abc')).toBe(id);
+    const ev = await new MockCalendarProvider().createEvent({ summary: 's', description: 'd', start: new Date(), end: new Date(), timeZone: 'Asia/Kolkata', attendees: [], idempotencyKey: 'k' });
+    expect(ev.isMock).toBe(true);
+    expect(ev.meetLink).toMatch(/\.invalid\//);
+  });
+});

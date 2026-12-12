@@ -1,6 +1,10 @@
 import type { PrismaClient } from '@appzeto/database';
 import {
+  CALENDAR_SCOPES,
+  type CalendarProvider,
   type EmailChannel,
+  GoogleCalendarProvider,
+  MockCalendarProvider,
   GmailChannel,
   MockEmailChannel,
   MockWhatsAppChannel,
@@ -57,6 +61,22 @@ export class ChannelProvider {
     }
     if (this.mockAllowed()) return new MockWhatsAppChannel();
     throw new ChannelNotConnectedError('WhatsApp is not configured (WHATSAPP_* environment variables).');
+  }
+
+  /**
+   * Google Calendar of the connected account when its grant includes the calendar scopes;
+   * the labelled mock outside production; otherwise an error.
+   */
+  async calendar(calendarId: string): Promise<CalendarProvider> {
+    if (!this.env.CHANNELS_MOCK && this.env.GOOGLE_CLIENT_ID && this.env.GOOGLE_CLIENT_SECRET) {
+      const cred = await this.prisma.integrationCredential.findUnique({ where: { provider_label: { provider: 'GOOGLE_WORKSPACE', label: 'default' } } });
+      if (cred && cred.status === 'CONNECTED' && CALENDAR_SCOPES.every((s) => cred.scopes.includes(s))) {
+        const data = JSON.parse(decryptSecret(cred.encryptedData, this.env.ENCRYPTION_KEY)) as { refreshToken: string };
+        return new GoogleCalendarProvider({ clientId: this.env.GOOGLE_CLIENT_ID, clientSecret: this.env.GOOGLE_CLIENT_SECRET, refreshToken: data.refreshToken }, calendarId);
+      }
+    }
+    if (this.mockAllowed()) return new MockCalendarProvider();
+    throw new ChannelNotConnectedError('Google Calendar is not connected (reconnect Google to grant calendar access).');
   }
 
   invalidate() {

@@ -196,6 +196,7 @@ export class ConversationsService {
 
   async approve(id: string, input: z.infer<typeof approveSchema>, user: AuthUser) {
     const a = await this.pendingApproval(id, user);
+    if (a.type === 'MEETING') return this.approveMeeting(a, input.note, user);
     if (!a.message) throw new ConflictException('This approval has no message to send');
     const body = input.body ?? a.message.body;
     const subject = input.subject ?? a.message.conversation.subject ?? '';
@@ -216,8 +217,25 @@ export class ConversationsService {
     return { approved: true, messageId: a.message.id };
   }
 
+  /** The prospect already picked the slot; a person approves the booking itself. */
+  private async approveMeeting(a: { id: string; payload: Prisma.JsonValue }, note: string | undefined, user: AuthUser) {
+    const p = a.payload as { meetingId?: string; conversationId?: string; proposalMessageId?: string; slotIndex?: number; confirmationMessageId?: string };
+    if (!p.meetingId || !p.conversationId || !p.proposalMessageId || p.slotIndex === undefined || !p.confirmationMessageId) throw new ConflictException('Malformed meeting approval');
+    const claimed = await this.prisma.db.approval.updateMany({ where: { id: a.id, status: 'PENDING' }, data: { status: 'APPROVED', decidedById: user.id, decidedAt: new Date(), decisionNote: note } });
+    if (claimed.count === 0) throw new ConflictException('Approval was decided by someone else');
+    await this.queues.get(QUEUES.MEETING).add(
+      'book',
+      { conversationId: p.conversationId, proposalMessageId: p.proposalMessageId, slotIndex: p.slotIndex, confirmationMessageId: p.confirmationMessageId, approvedById: user.id },
+      { jobId: `book-approved-${a.id}`, priority: JOB_PRIORITY.MEETING },
+    );
+    await this.audit.record({ actorUserId: user.id, action: 'approval.approve', entityType: 'Approval', entityId: a.id, metadata: { type: 'MEETING', meetingId: p.meetingId } });
+    return { approved: true, meetingId: p.meetingId };
+  }
+
   async reject(id: string, note: string, user: AuthUser) {
     const a = await this.pendingApproval(id, user);
+    const meetingId = a.type === 'MEETING' ? (a.payload as { meetingId?: string }).meetingId : undefined;
+    if (meetingId) await this.prisma.db.meeting.updateMany({ where: { id: meetingId, status: 'PROPOSED' }, data: { status: 'CANCELLED', cancelledReason: `Booking rejected: ${note}`.slice(0, 500) } });
     await this.prisma.db.$transaction(async (tx) => {
       const claimed = await tx.approval.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'REJECTED', decidedById: user.id, decidedAt: new Date(), decisionNote: note } });
       if (claimed.count === 0) throw new ConflictException('Approval was decided by someone else');

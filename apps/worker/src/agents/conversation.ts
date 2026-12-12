@@ -6,6 +6,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { ChannelProvider } from '../messaging/channels';
 import type { MessageMeta } from '../messaging/send';
+import { availableSlots, openProposal, proposalBlock, prospectTimezone } from '../meetings/meetings';
 import { enqueueQualification } from '../processors/pipeline';
 
 export interface ConversationDeps {
@@ -16,6 +17,7 @@ export interface ConversationDeps {
   conversationQueue: Queue;
   outreachQueue: Queue;
   qualificationQueue: Queue;
+  meetingQueue: Queue;
 }
 
 const REPLY_DEBOUNCE_MS = 15_000;
@@ -214,6 +216,9 @@ export const INTENTS = [
   'interested',
   'question',
   'meeting_request',
+  'slot_choice',
+  'reschedule',
+  'cancel_meeting',
   'pricing_question',
   'negotiation',
   'objection',
@@ -236,6 +241,10 @@ export const replySchema = z.object({
   facts: z.array(z.object({ key: z.enum(FACT_KEYS), value: z.string(), quote: z.string() })),
   escalate: z.object({ needed: z.boolean(), reason: z.string() }),
   meetingInterest: z.boolean(),
+  /** 1-based number of the offered slot the prospect explicitly chose, or null. */
+  slotChoice: z.number().int().nullable(),
+  /** Exact words from the prospect's message that choose the slot (empty when slotChoice is null). */
+  choiceQuote: z.string(),
 });
 export type ReplyProposal = z.infer<typeof replySchema>;
 
@@ -247,7 +256,9 @@ Reply rules:
 - Be honest that you are an AI assistant if asked; never claim to be a person.
 - Only state facts about Appzeto that appear in the approved knowledge provided. If the answer is not there, say a team member will confirm, and set escalate.needed=true.
 - Never quote prices, discounts, delivery timelines, or guarantees, unless the exact figure appears in the approved knowledge; for a quote or negotiation set escalate.needed=true and write a holding reply.
-- If they want a call or meeting, set meetingInterest=true and ask what days/times suit them. Do not confirm any specific time.
+- If they want a call or meeting (or to move one), set meetingInterest=true and write a short friendly line; do NOT list or suggest times: available slots are appended automatically.
+- If numbered slots were offered and the prospect clearly picks one, set intent=slot_choice, slotChoice to its number and choiceQuote to their exact words; reply with a short thank-you (the booking confirmation is sent automatically). Never set slotChoice when they are unsure, ask a question, or suggest a different time.
+- Never claim a meeting is booked or confirmed.
 - Plain text, no markdown, no links, no signature (added automatically). Short: 30–150 words. Match their language and tone.
 - Leave reply empty for out-of-office messages and for opt-outs.
 
@@ -260,6 +271,7 @@ const ESCALATE_INTENTS: Partial<Record<(typeof INTENTS)[number], 'QUOTATION' | '
   angry: 'OTHER',
   wants_human: 'OTHER',
   wrong_person: 'OTHER',
+  cancel_meeting: 'OTHER',
 };
 /** These hand the whole thread to a person, not just the draft. */
 const HANDOVER_INTENTS = new Set(['legal', 'angry', 'wants_human']);
@@ -270,7 +282,13 @@ const normalise = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 /** Mock replies are labelled and always routed to a person. */
 function mockReply(text: string): ReplyProposal {
   const t = text.toLowerCase();
-  const intent: ReplyProposal['intent'] = /price|cost|quote|budget|how much/.test(t)
+  const pick = /(?:option|slot|number|#)\s*([1-5])\b|^\s*([1-5])\s*(?:[.)!]|works|is (?:fine|good|perfect)|please|$)/im.exec(text);
+  if (pick) {
+    return { intent: 'slot_choice', reply: '[MOCK] Thanks!', confidence: 0.5, facts: [], escalate: { needed: false, reason: '' }, meetingInterest: true, slotChoice: Number(pick[1] ?? pick[2]), choiceQuote: pick[0].trim() };
+  }
+  const intent: ReplyProposal['intent'] = /resched|move (?:the|our) (?:call|meeting)|another time|different time/.test(t)
+    ? 'reschedule'
+    : /price|cost|quote|budget|how much/.test(t)
     ? 'pricing_question'
     : /call|meet|demo|talk/.test(t)
       ? 'meeting_request'
@@ -281,11 +299,13 @@ function mockReply(text: string): ReplyProposal {
           : 'other';
   return {
     intent,
-    reply: `[MOCK — no AI was used; edit before sending]\n\nThanks for getting back to us! ${intent === 'meeting_request' ? 'Happy to set up a short call — which days and times suit you?' : 'A member of our team will follow up with details shortly.'}`,
+    reply: `[MOCK — no AI was used; edit before sending]\n\nThanks for getting back to us! ${intent === 'meeting_request' ? 'Happy to set up a short call.' : intent === 'reschedule' ? 'No problem, let’s find another time.' : 'A member of our team will follow up with details shortly.'}`,
     confidence: 0.5,
     facts: [],
     escalate: { needed: intent === 'pricing_question', reason: intent === 'pricing_question' ? 'Pricing question' : '' },
-    meetingInterest: intent === 'meeting_request',
+    meetingInterest: intent === 'meeting_request' || intent === 'reschedule',
+    slotChoice: null,
+    choiceQuote: '',
   };
 }
 
@@ -368,7 +388,11 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const chunks = knowledge.ok ? (knowledge.output as { title: string; kind: string; content: string }[]) : [];
   const approvedText = [lead.matches[0] ? `${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '', ...chunks.map((c) => c.content)].join('\n');
 
+  const open = await openProposal(prisma, conversationId);
+  const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
   const input = [
+    open ? `Slots we offered (numbered):\n${open.slots.map((sl, i) => `${i + 1}) ${sl.start.toISOString()} – ${sl.end.toISOString()} (shown to them in ${open.proposal.timezone})`).join('\n')}` : 'No meeting slots are currently on offer.',
+    upcoming ? `Already booked: a call on ${upcoming.startsAt.toISOString()} (${upcoming.prospectTimezone ?? ''}).` : '',
     `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
     lead.matches[0] ? `Offering discussed: ${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '',
     lead.facts.length ? `Known facts:\n${lead.facts.map((f) => `- ${f.key}: ${f.value}`).join('\n')}` : '',
@@ -417,7 +441,20 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     await notifyLeadOwners(prisma, lead.id, { type: 'lead.lost', title: `${lead.company.name} is not interested`, body: latestInbound.body.slice(0, 300) });
     return { intent: proposal.intent, action: 'closed' };
   }
-  if (proposal.intent === 'out_of_office' || !proposal.reply.trim()) {
+  // ── Explicit slot choice → book (deterministic checks: an open proposal, a valid number, the prospect's own words) ──
+  const choice = proposal.slotChoice;
+  const choiceBacked = res.isMock || (proposal.choiceQuote.trim().length > 0 && prospectNorm.includes(normalise(proposal.choiceQuote)));
+  if (open && choice !== null && choice >= 1 && choice <= open.slots.length && choiceBacked) {
+    await deps.meetingQueue.add(
+      'book',
+      { conversationId, proposalMessageId: open.messageId, slotIndex: choice - 1, confirmationMessageId: latestInbound.id },
+      { jobId: `book-${open.messageId}-${latestInbound.id}`, priority: 2 },
+    );
+    return { intent: proposal.intent, action: 'booking queued', slot: choice };
+  }
+  if (choice !== null && !open) proposal.meetingInterest = true; // picked from an old/expired list: offer fresh slots
+
+  if (proposal.intent === 'out_of_office' || (!proposal.reply.trim() && !proposal.meetingInterest)) {
     return { intent: proposal.intent, action: 'no reply needed' };
   }
 
@@ -433,18 +470,32 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     (latestInbound.meta as MessageMeta | null)?.injectionSuspected ? 'Message contains instruction-like text' : null,
     !policy.autoSendReplies ? 'Replies require approval (outreach.policy.autoSendReplies)' : null,
   ].filter((x): x is string => Boolean(x));
+  const wantsMeeting = proposal.meetingInterest || ['meeting_request', 'reschedule', 'slot_choice'].includes(proposal.intent);
+  let meetingProposal: { slots: { start: string; end: string }[]; timezone: string } | undefined;
+  let replyBody = proposal.reply.trim() || 'Happy to find a time for a short call.';
+  if (wantsMeeting && !reasons.length) {
+    const cfg = await deps.ai.settings.get('meetings.config');
+    const slots = await availableSlots(deps, cfg);
+    if (slots.length) {
+      const tz = prospectTimezone(conv.contact?.timezone, cfg);
+      meetingProposal = { slots: slots.map((sl) => ({ start: sl.start.toISOString(), end: sl.end.toISOString() })), timezone: tz };
+      replyBody = `${replyBody}${proposalBlock(slots, tz, conv.channel)}`;
+    } else {
+      reasons.push('Prospect wants a meeting but there are no free slots in working hours');
+    }
+  }
   const needsPerson = reasons.length > 0;
   const handover = HANDOVER_INTENTS.has(proposal.intent);
   const approvalType = ESCALATE_INTENTS[proposal.intent] ?? 'OTHER';
 
-  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons };
+  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons, ...(meetingProposal ? { meetingProposal } : {}) };
   const message = await prisma.$transaction(async (tx) => {
     const m = await tx.message.create({
       data: {
         conversationId,
         direction: 'OUTBOUND',
         authorType: 'AI',
-        body: proposal.reply.slice(0, 5_000),
+        body: replyBody.slice(0, 5_000),
         status: needsPerson ? 'PENDING_APPROVAL' : 'QUEUED',
         idempotencyKey: `reply-${triggerMessageId}`,
         agentRunId,
@@ -457,7 +508,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
           type: approvalType,
           leadId: lead.id,
           messageId: m.id,
-          payload: { body: proposal.reply, intent: proposal.intent, inReplyTo: latestInbound.body.slice(0, 2_000), violations } as unknown as Prisma.InputJsonValue,
+          payload: { body: replyBody, intent: proposal.intent, inReplyTo: latestInbound.body.slice(0, 2_000), violations } as unknown as Prisma.InputJsonValue,
           reason: reasons.join(' · '),
           requestedByAgent: 'CONVERSATION',
           expiresAt: new Date(Date.now() + 3 * 86_400_000),
@@ -468,11 +519,11 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     return m;
   });
 
-  if (needsPerson || proposal.meetingInterest) {
+  if (needsPerson || meetingProposal) {
     await notifyLeadOwners(prisma, lead.id, {
       type: needsPerson ? 'approval.requested' : 'lead.meeting_interest',
       title: needsPerson ? `${lead.company.name}: reply needs review${handover ? ' (handed to a person)' : ''}` : `${lead.company.name} wants a meeting`,
-      body: needsPerson ? reasons.join(' · ') : `"${latestInbound.body.slice(0, 200)}". Meeting booking arrives in stage 7; reply with times for now.`,
+      body: needsPerson ? reasons.join(' · ') : `"${latestInbound.body.slice(0, 200)}". ${meetingProposal?.slots.length ?? 0} slots offered; the meeting is booked automatically when they pick one.`,
       link: `/inbox/${conversationId}`,
     });
   }

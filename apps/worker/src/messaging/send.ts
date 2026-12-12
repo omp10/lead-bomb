@@ -16,7 +16,7 @@ export interface SendDeps {
 }
 
 /** Kinds of outbound message, stored in Message.meta.kind. */
-export type OutboundKind = 'first_outreach' | 'follow_up' | 'reply' | 'human';
+export type OutboundKind = 'first_outreach' | 'follow_up' | 'reply' | 'human' | 'meeting_proposal' | 'meeting_confirmation' | 'meeting_reminder' | 'meeting_cancelled';
 
 export interface MessageMeta {
   kind?: OutboundKind;

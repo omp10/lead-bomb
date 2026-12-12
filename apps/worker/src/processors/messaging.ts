@@ -7,6 +7,7 @@ import { ingestInbound, pollGmail, replyToConversation } from '../agents/convers
 import { draftFirstOutreach, draftFollowUp } from '../agents/outreach';
 import { ChannelNotConnectedError, type ChannelProvider } from '../messaging/channels';
 import { sendMessage } from '../messaging/send';
+import { bookMeeting, cancelMeetingEvent, meetingsTick, proposeMeeting, sendReminder, writeBriefing } from '../meetings/meetings';
 import type { AgentControl } from '../runtime/agent-control';
 import { runAgentJob } from '../runtime/agent-job';
 
@@ -21,6 +22,7 @@ export interface MessagingDeps {
   outreachQueue: Queue;
   followUpQueue: Queue;
   qualificationQueue: Queue;
+  meetingQueue: Queue;
 }
 
 function unrecoverable(err: unknown): never {
@@ -101,5 +103,46 @@ export function createFollowUpProcessor(deps: MessagingDeps): Processor {
       ).catch(unrecoverable);
     }
     throw new UnrecoverableError(`Unknown job ${job.name}`);
+  };
+}
+
+/** meeting: booking after an explicit pick, slot proposals, reminders, briefings, cancellations, outcome tick. */
+export function createMeetingProcessor(deps: MessagingDeps & { meetingQueue: Queue }): Processor {
+  const leadInfo = async (leadId: string) =>
+    deps.prisma.lead.findUnique({ where: { id: leadId }, select: { campaignId: true, company: { select: { name: true } } } });
+  return async (job: Job, token?: string) => {
+    switch (job.name) {
+      case 'book': {
+        const conv = await deps.prisma.conversation.findUnique({ where: { id: job.data.conversationId }, select: { leadId: true } });
+        const lead = conv && (await leadInfo(conv.leadId));
+        if (!conv || !lead) return { skipped: 'conversation deleted' };
+        return runAgentJob(deps, job, token, { agent: 'MEETING', task: `Booking a meeting with ${lead.company.name}`, leadId: conv.leadId, campaignId: lead.campaignId ?? undefined, input: job.data }, (ctx) =>
+          bookMeeting(deps, job.data, ctx.agentRunId),
+        ).catch(unrecoverable);
+      }
+      case 'propose': {
+        const conv = await deps.prisma.conversation.findUnique({ where: { id: job.data.conversationId }, select: { leadId: true } });
+        const lead = conv && (await leadInfo(conv.leadId));
+        if (!conv || !lead) return { skipped: 'conversation deleted' };
+        return runAgentJob(deps, job, token, { agent: 'MEETING', task: `Offering meeting times to ${lead.company.name}`, leadId: conv.leadId, input: job.data }, () =>
+          proposeMeeting(deps, job.data.conversationId, { requestedById: job.data.requestedById }),
+        ).catch(unrecoverable);
+      }
+      case 'briefing': {
+        const m = await deps.prisma.meeting.findUnique({ where: { id: job.data.meetingId }, select: { leadId: true } });
+        const lead = m && (await leadInfo(m.leadId));
+        if (!m || !lead) return { skipped: 'meeting deleted' };
+        return runAgentJob(deps, job, token, { agent: 'MEETING', task: `Briefing for ${lead.company.name}`, leadId: m.leadId, input: job.data }, (ctx) => writeBriefing(deps, job.data.meetingId, ctx.agentRunId)).catch(unrecoverable);
+      }
+      // Reminders and cancellations are commitments already made to the prospect: not held by the agent pause.
+      case 'reminder':
+        return sendReminder(deps, job.data);
+      case 'cancel':
+        return cancelMeetingEvent(deps, job.data);
+      case 'tick':
+        return meetingsTick(deps);
+      default:
+        throw new UnrecoverableError(`Unknown job ${job.name}`);
+    }
   };
 }

@@ -4,8 +4,18 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-/** Least privilege for stage 6: send mail and read replies. Calendar scopes are added in stage 7. */
-export const GMAIL_SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.readonly'];
+/** Least privilege: send mail, read replies, check free/busy, manage the events we create. */
+export const GOOGLE_SCOPES = [
+  'openid',
+  'email',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/calendar.freebusy',
+  'https://www.googleapis.com/auth/calendar.events',
+];
+/** @deprecated use GOOGLE_SCOPES */
+export const GMAIL_SCOPES = GOOGLE_SCOPES;
+export const CALENDAR_SCOPES = GOOGLE_SCOPES.filter((s) => s.includes('/calendar.'));
 
 export interface GoogleOAuthConfig {
   clientId: string;
@@ -13,7 +23,7 @@ export interface GoogleOAuthConfig {
   redirectUri: string;
 }
 
-export function googleAuthUrl(cfg: GoogleOAuthConfig, state: string, scopes = GMAIL_SCOPES): string {
+export function googleAuthUrl(cfg: GoogleOAuthConfig, state: string, scopes = GOOGLE_SCOPES): string {
   const p = new URLSearchParams({
     client_id: cfg.clientId,
     redirect_uri: cfg.redirectUri,
@@ -27,7 +37,7 @@ export function googleAuthUrl(cfg: GoogleOAuthConfig, state: string, scopes = GM
   return `${AUTH_URL}?${p}`;
 }
 
-async function tokenRequest(body: Record<string, string>) {
+export async function googleTokenRequest(body: Record<string, string>) {
   const res = await fetch(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body), signal: AbortSignal.timeout(15_000) });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new ChannelError(`Google token error: ${String(json.error_description ?? json.error ?? res.status)}`, res.status >= 500, String(json.error ?? ''));
@@ -35,7 +45,7 @@ async function tokenRequest(body: Record<string, string>) {
 }
 
 export async function exchangeGoogleCode(cfg: GoogleOAuthConfig, code: string) {
-  const t = await tokenRequest({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, grant_type: 'authorization_code' });
+  const t = await googleTokenRequest({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, grant_type: 'authorization_code' });
   if (!t.refresh_token) throw new ChannelError('Google did not return a refresh token; remove the app from the account and connect again.', false);
   // The ID token is from Google's token endpoint over TLS; we only read the email claim for display.
   const email = t.id_token ? (JSON.parse(Buffer.from(t.id_token.split('.')[1]!, 'base64url').toString()) as { email?: string }).email : undefined;
@@ -54,7 +64,7 @@ export class GmailChannel implements EmailChannel {
 
   private async token(): Promise<string> {
     if (this.accessToken && this.accessToken.expiresAt > Date.now() + 60_000) return this.accessToken.value;
-    const t = await tokenRequest({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret, refresh_token: this.cfg.refreshToken, grant_type: 'refresh_token' });
+    const t = await googleTokenRequest({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret, refresh_token: this.cfg.refreshToken, grant_type: 'refresh_token' });
     this.accessToken = { value: t.access_token, expiresAt: Date.now() + t.expires_in * 1000 };
     return t.access_token;
   }

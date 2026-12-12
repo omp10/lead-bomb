@@ -89,3 +89,9 @@ Each record: context, decision, trade-off. Newest last.
 
 **Decision.** Email is sent and read through the Gmail API with a refresh token stored encrypted (`gmail.send` + `gmail.readonly` only). New mail is pulled every 2 minutes from Gmail history rather than via Pub/Sub push, which would need a public Google Cloud topic. WhatsApp uses Meta's Cloud API with signed webhooks; the Graph API version is configuration (`WHATSAPP_GRAPH_API_VERSION`), not hard-coded. Without credentials, development uses mock channels whose ids start with `mock-` and which the UI labels; production refuses to send rather than fall back to a mock.
 **Trade-off.** Replies can take up to 2 minutes to be seen. Pub/Sub can replace polling later without changing anything after the WebhookEvent row.
+
+## ADR-018 Meetings: code offers numbered slots, a prospect's pick books
+
+**Decision.** The model never writes or confirms a time. Code computes free slots (calendar free/busy plus our own booked meetings, working hours, notice, buffer) and appends them as a numbered list; the list is stored on the message. A booking needs an open list, a valid number and the prospect's own quoted words choosing it; free/busy is re-checked before the event is created. Event ids derive from the proposal (idempotent retries), a list books at most once, and an existing upcoming meeting is moved rather than duplicated. Reminders carry the start time they were scheduled for, so moved or cancelled meetings never get stale reminders.
+**Why.** The spec forbids booking without prospect confirmation, and models are unreliable with dates and time zones. Numbered choices are unambiguous in email and WhatsApp.
+**Trade-off.** Free-text proposals ("Thursday at 4?") are not booked automatically: the AI offers fresh slots, and a person can still book by hand in the calendar.

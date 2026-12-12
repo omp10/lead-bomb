@@ -24,6 +24,7 @@ import { AuditsModule } from './audits/audits.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { MeetingsModule } from './meetings/meetings.module';
 
 @Module({})
 export class AppModule {
@@ -59,6 +60,7 @@ export class AppModule {
         ScoringModule,
         ConversationsModule,
         WebhooksModule,
+        MeetingsModule,
       ],
       providers: [
         // Order matters: rate limit first, then authentication/permissions.

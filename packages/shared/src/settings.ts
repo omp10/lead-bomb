@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_MEETINGS_CONFIG, meetingsConfigSchema } from './meetings';
 import { DEFAULT_SCORING_CONFIG, scoringConfigSchema, validateScoringConfig } from './scoring';
 
 /**
@@ -220,6 +221,10 @@ export const SETTINGS = {
       minDaysBetweenFollowUps: 4,
       optOutPhrases: ['unsubscribe', 'stop', 'remove me', 'not interested', "don't contact", 'do not contact'],
     }),
+  },
+  'meetings.config': {
+    schema: meetingsConfigSchema,
+    default: DEFAULT_MEETINGS_CONFIG,
   },
   'scoring.config': {
     schema: scoringConfigSchema,

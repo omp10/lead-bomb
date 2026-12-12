@@ -21,7 +21,7 @@ import {
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { suppressContact, type Prisma } from '@appzeto/database';
-import { exchangeGoogleCode, googleAuthUrl, parseWhatsAppWebhook, verifyMetaSignature } from '@appzeto/integrations';
+import { CALENDAR_SCOPES, exchangeGoogleCode, googleAuthUrl, parseWhatsAppWebhook, verifyMetaSignature } from '@appzeto/integrations';
 import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, PERMISSIONS, QUEUES, safeEqual, verifyUnsubscribeToken } from '@appzeto/shared';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -183,6 +183,11 @@ export class WebhooksService {
         whatsapp: e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION && !e.CHANNELS_MOCK ? 'cloud api' : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not configured' : 'mock',
         whatsappWebhook: Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN),
         googleOAuthConfigured: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
+        calendar: (() => {
+          const g = creds.find((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED');
+          if (g && !e.CHANNELS_MOCK) return CALENDAR_SCOPES.every((s) => g.scopes.includes(s)) ? 'google' : 'reconnect Google to grant calendar access';
+          return e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not connected' : 'mock';
+        })(),
       },
     };
   }

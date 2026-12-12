@@ -7,3 +7,4 @@ export * from './channels/types';
 export * from './channels/gmail';
 export * from './channels/whatsapp';
 export * from './channels/mock';
+export * from './channels/calendar';

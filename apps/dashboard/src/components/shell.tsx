@@ -13,6 +13,8 @@ import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { LiveProvider, useApplyUserTimeZone, useCan, useLive, useMe } from '@/lib/session';
 import { Button, ConfirmButton, Spinner, useToast } from './ui';
+import { useTheme } from '@/lib/theme';
+import { BrandLogo } from './brand';
 
 type NavItem = { href: string; label: string; icon: ReactNode; perm?: string; badge?: 'approvals' };
 const NAV: { title?: string; items: NavItem[] }[] = [
@@ -58,8 +60,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4" aria-label="Main">
       <Link href="/" className="flex items-center gap-2 px-2" onClick={onNavigate}>
-        <span className="grid size-7 place-items-center rounded-md bg-accent text-xs font-bold text-accent-fg">AZ</span>
-        <span className="text-sm font-semibold">Appzeto AI</span>
+        <BrandLogo className="h-8" />
+        <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-accent-fg">AI</span>
       </Link>
       {NAV.map((group, i) => {
         const items = group.items.filter((it) => !it.perm || can(it.perm));
@@ -164,16 +166,10 @@ function Notifications() {
 }
 
 function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => setDark(document.documentElement.classList.contains('dark')), []);
+  const { dark, setTheme } = useTheme();
   return (
     <button
-      onClick={() => {
-        const next = !dark;
-        document.documentElement.classList.toggle('dark', next);
-        localStorage.setItem('az-theme', next ? 'dark' : 'light');
-        setDark(next);
-      }}
+      onClick={() => setTheme(dark ? 'light' : 'dark')}
       className="rounded-md p-2 text-fg-muted hover:bg-muted hover:text-fg"
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
     >

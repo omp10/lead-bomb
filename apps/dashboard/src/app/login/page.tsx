@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
 import { safeNext } from '@/lib/safe-next';
+import { BrandLogo } from '@/components/brand';
 
 /** Only same-site paths are allowed after sign-in (no open redirect). */
 
@@ -53,10 +54,10 @@ export default function LoginPage() {
     <main className="grid min-h-dvh place-items-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-md bg-accent text-sm font-bold text-accent-fg">AZ</span>
+          <BrandLogo className="h-11" />
           <div>
-            <div className="text-base font-semibold">Appzeto AI</div>
-            <div className="text-xs text-fg-muted">Sales console</div>
+            <div className="text-base font-semibold">AI sales console</div>
+            <div className="text-xs text-fg-muted">Sign in to continue</div>
           </div>
         </div>
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">

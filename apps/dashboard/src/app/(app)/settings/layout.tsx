@@ -11,6 +11,7 @@ const TABS = [
   { href: '/settings/integrations', label: 'Integrations', perm: 'integrations:manage' },
   { href: '/settings/compliance', label: 'Compliance', perm: 'compliance:manage' },
   { href: '/settings/users', label: 'Users', perm: 'users:read' },
+  { href: '/settings/appearance', label: 'Appearance', perm: null },
 ];
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
@@ -19,7 +20,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <nav className="mb-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label="Settings">
-        {TABS.filter((t) => can(t.perm)).map((t) => (
+        {TABS.filter((t) => !t.perm || can(t.perm)).map((t) => (
           <Link
             key={t.href}
             href={t.href}

@@ -1,0 +1,44 @@
+# Override for a VPS that already runs Nginx on the host (ports 80/443 taken by other sites).
+# See docs/deploy.md, "Sharing a server that already runs Nginx".
+#
+#   docker compose -f docker-compose.yml -f docker-compose.host-nginx.yml up -d
+#
+# - The bundled Nginx container is switched off; the host's Nginx proxies to the two
+#   loopback ports below (infrastructure/nginx/host/appzeto-ai.conf.template).
+# - Every container has a memory cap so this stack cannot starve the other sites
+#   (about 2 GB in total). Node heaps are sized to stay inside their caps.
+
+services:
+  nginx:
+    profiles: ["bundled-nginx"]   # never started with this override
+
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50", "-c", "work_mem=4MB"]
+    mem_limit: 448m
+
+  redis:
+    mem_limit: 128m
+
+  api:
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-4410}:4000"
+    environment:
+      NODE_OPTIONS: --max-old-space-size=320
+    mem_limit: 448m
+
+  worker:
+    environment:
+      NODE_OPTIONS: --max-old-space-size=384
+      BROWSER_MAX_CONCURRENCY: "1"
+    shm_size: 512mb
+    mem_limit: 768m
+
+  dashboard:
+    ports:
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-3410}:3000"
+    environment:
+      NODE_OPTIONS: --max-old-space-size=192
+    mem_limit: 256m
+
+  migrate:
+    mem_limit: 512m

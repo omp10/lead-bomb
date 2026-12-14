@@ -31,6 +31,8 @@ export const baseEnvSchema = z.object({
   WHATSAPP_ACCESS_TOKEN: optionalString,
   /** Graph API version, e.g. "v23.0". Required for WhatsApp: use the current one from Meta's changelog. */
   WHATSAPP_GRAPH_API_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).optional()),
+  /** AiSensy API Campaign key (Developer → API Campaign key). Used when Settings → Integrations picks AiSensy. */
+  AISENSY_API_KEY: optionalString,
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({

@@ -7,11 +7,12 @@ import {
   MockCalendarProvider,
   GmailChannel,
   MockEmailChannel,
+  AiSensyChannel,
   MockWhatsAppChannel,
   WhatsAppCloudChannel,
   type WhatsAppChannel,
 } from '@appzeto/integrations';
-import { decryptSecret, type WorkerEnv } from '@appzeto/shared';
+import { decryptSecret, parseSetting, SETTINGS, type WorkerEnv } from '@appzeto/shared';
 
 export class ChannelNotConnectedError extends Error {}
 
@@ -54,13 +55,32 @@ export class ChannelProvider {
     return this.cache!.email;
   }
 
-  whatsapp(): WhatsAppChannel {
+private waProvider?: { at: number; provider: 'meta' | 'aisensy' };
+
+  /** The provider chosen in Settings → Integrations (cached for a minute). */
+  async whatsappProvider(): Promise<'meta' | 'aisensy'> {
+    if (this.waProvider && Date.now() - this.waProvider.at < 60_000) return this.waProvider.provider;
+    let provider = SETTINGS['channels.whatsapp'].default.provider;
+    const stored = await this.prisma.systemSetting.findUnique({ where: { key: 'channels.whatsapp' } }).catch(() => null);
+    try {
+      if (stored) provider = parseSetting('channels.whatsapp', stored.value).provider;
+    } catch {
+      // keep the default
+    }
+    this.waProvider = { at: Date.now(), provider };
+    return provider;
+  }
+
+  /** WhatsApp through the chosen provider; the labelled mock outside production when it has no credentials. */
+  async whatsapp(): Promise<WhatsAppChannel> {
     const e = this.env;
-    if (!e.CHANNELS_MOCK && e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION) {
+    const provider = await this.whatsappProvider();
+    if (!e.CHANNELS_MOCK && provider === 'aisensy' && e.AISENSY_API_KEY) return new AiSensyChannel({ apiKey: e.AISENSY_API_KEY });
+    if (!e.CHANNELS_MOCK && provider === 'meta' && e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION) {
       return new WhatsAppCloudChannel({ phoneNumberId: e.WHATSAPP_PHONE_NUMBER_ID, accessToken: e.WHATSAPP_ACCESS_TOKEN, graphVersion: e.WHATSAPP_GRAPH_API_VERSION });
     }
     if (this.mockAllowed()) return new MockWhatsAppChannel();
-    throw new ChannelNotConnectedError('WhatsApp is not configured (WHATSAPP_* environment variables).');
+    throw new ChannelNotConnectedError(provider === 'aisensy' ? 'WhatsApp via AiSensy is not configured (AISENSY_API_KEY).' : 'WhatsApp via Meta is not configured (WHATSAPP_* environment variables).');
   }
 
   /**

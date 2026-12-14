@@ -8,8 +8,10 @@ import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { type WhatsAppProviders, WhatsAppProviderCard } from '@/components/whatsapp-provider';
 
 interface Integrations {
+  whatsappProviders?: WhatsAppProviders;
   credentials: { id: string; provider: string; label: string | null; status: string; publicInfo: { email?: string } | null; scopes: string[]; updatedAt: string }[];
   channels: { mockMode: boolean; email: string; whatsapp: string; whatsappWebhook: boolean; googleOAuthConfigured: boolean; calendar: string };
 }
@@ -35,7 +37,7 @@ function IntegrationsInner() {
   if (!can('integrations:manage')) return <ErrorBox error={new Error('You do not have access to integrations.')} />;
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
-  const { credentials, channels } = q.data!;
+  const { credentials, channels, whatsappProviders } = q.data!;
   const google = credentials.find((c) => c.provider === 'GOOGLE_WORKSPACE');
 
   return (
@@ -90,6 +92,7 @@ function IntegrationsInner() {
             </div>
           )}
         </Card>
+        {whatsappProviders && <WhatsAppProviderCard providers={whatsappProviders} />}
       </div>
     </>
   );

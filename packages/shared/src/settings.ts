@@ -247,6 +247,11 @@ export const SETTINGS = {
     schema: scoringConfigSchema,
     default: DEFAULT_SCORING_CONFIG,
   },
+  /** Which WhatsApp provider sends messages. Meta Cloud API supports full AI conversations; AiSensy sends approved templates only. */
+  'channels.whatsapp': {
+    schema: z.object({ provider: z.enum(['meta', 'aisensy']) }),
+    default: { provider: 'meta' } as { provider: 'meta' | 'aisensy' },
+  },
   /** Only India is on until an admin switches a country on in Settings → Markets. */
   'markets.config': {
     schema: marketsConfigSchema,

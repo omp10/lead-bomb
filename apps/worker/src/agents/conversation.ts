@@ -460,7 +460,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   }
 
   // ── Decide: send, or route to a person ──
-  const channel = conv.channel === 'WHATSAPP' ? deps.channels.whatsapp() : await deps.channels.email();
+  const channel = conv.channel === 'WHATSAPP' ? await deps.channels.whatsapp() : await deps.channels.email();
   const violations = checkGuardrails(proposal.reply, { approvedText, maxLength: conv.channel === 'WHATSAPP' ? 1_200 : 2_000, allowedLinkHosts: ['appzeto.com'] });
   const reasons = [
     ESCALATE_INTENTS[proposal.intent] ? `Intent: ${proposal.intent.replace('_', ' ')}` : null,

@@ -74,7 +74,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
 
   const isWhatsApp = conv.channel === 'WHATSAPP';
   const emailChannel = isWhatsApp ? null : await deps.channels.email();
-  const waChannel = isWhatsApp ? deps.channels.whatsapp() : null;
+  const waChannel = isWhatsApp ? await deps.channels.whatsapp() : null;
   const channelIsMock = (emailChannel ?? waChannel)!.isMock;
   // Text from the mock AI must never reach a real person unless someone approved it.
   if (isAi && meta.aiMock && !channelIsMock && !meta.approvedById) return reject('Mock AI text cannot be sent on a real channel without human approval');

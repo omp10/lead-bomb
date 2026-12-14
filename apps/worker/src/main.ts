@@ -51,17 +51,14 @@ async function main() {
 
   log.info(
     {
-      aiMode: ai.isMock ? 'mock (no real AI, no cost)' : 'live (OpenAI)',
+      aiMode: ai.isMock ? 'mock (no real AI, no cost)' : 'live',
       discovery: providers.length ? providers.map((p) => `${p.id}${p.isMock ? ' [MOCK]' : ''}`) : 'none configured',
       browser: env.BROWSER_CHANNEL ?? 'bundled chromium',
       email: gmail ? `gmail (${gmail.address})` : env.CHANNELS_MOCK || env.NODE_ENV !== 'production' ? 'MOCK outbox (nothing is delivered)' : 'not connected',
-      whatsapp: (() => {
-        try {
-          return channels.whatsapp().isMock ? 'MOCK (nothing is delivered)' : 'cloud api';
-        } catch {
-          return 'not configured';
-        }
-      })(),
+      whatsapp: await channels
+        .whatsapp()
+        .then(async (w) => (w.isMock ? 'MOCK (nothing is delivered)' : await channels.whatsappProvider()))
+        .catch(() => 'not configured'),
     },
     'worker configuration',
   );

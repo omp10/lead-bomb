@@ -22,7 +22,7 @@ import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { suppressContact, type Prisma } from '@appzeto/database';
 import { CALENDAR_SCOPES, exchangeGoogleCode, googleAuthUrl, parseWhatsAppWebhook, verifyMetaSignature } from '@appzeto/integrations';
-import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, PERMISSIONS, QUEUES, safeEqual, verifyUnsubscribeToken } from '@appzeto/shared';
+import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, parseSetting, PERMISSIONS, QUEUES, SETTINGS, safeEqual, verifyUnsubscribeToken } from '@appzeto/shared';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
 import { ENV } from '../config/env.module';
@@ -175,13 +175,28 @@ export class WebhooksService {
   async integrations() {
     const creds = await this.prisma.db.integrationCredential.findMany({ select: { id: true, provider: true, label: true, status: true, publicInfo: true, scopes: true, updatedAt: true } });
     const e = this.env;
+    const stored = await this.prisma.db.systemSetting.findUnique({ where: { key: 'channels.whatsapp' } });
+    let provider: 'meta' | 'aisensy' = SETTINGS['channels.whatsapp'].default.provider;
+    try {
+      if (stored) provider = parseSetting('channels.whatsapp', stored.value).provider;
+    } catch {
+      // keep the default
+    }
+    const metaReady = Boolean(e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION);
+    const aisensyReady = Boolean(e.AISENSY_API_KEY);
+    const ready = provider === 'aisensy' ? aisensyReady : metaReady;
     return {
       credentials: creds,
+      whatsappProviders: {
+        selected: provider,
+        meta: { configured: metaReady, webhook: Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN), conversations: true },
+        aisensy: { configured: aisensyReady, webhook: false, conversations: false },
+      },
       channels: {
         mockMode: e.CHANNELS_MOCK,
         email: creds.some((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED') && !e.CHANNELS_MOCK ? 'gmail' : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not connected' : 'mock',
-        whatsapp: e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION && !e.CHANNELS_MOCK ? 'cloud api' : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not configured' : 'mock',
-        whatsappWebhook: Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN),
+        whatsapp: ready && !e.CHANNELS_MOCK ? (provider === 'aisensy' ? 'aisensy (templates only)' : 'meta cloud api') : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not configured' : 'mock',
+        whatsappWebhook: provider === 'meta' && Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN),
         googleOAuthConfigured: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
         calendar: (() => {
           const g = creds.find((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED');

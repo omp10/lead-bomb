@@ -54,3 +54,22 @@ describe('countrySpellings', () => {
     expect(countrySpellings('ZZ')).toEqual(['ZZ']);
   });
 });
+
+describe('marketSwitchFor', () => {
+  it('reads the switch, treating unknown countries as home and missing ones as off', async () => {
+    const { marketSwitchFor } = await import('./markets');
+    const cfg = { markets: { IN: { enabled: true, dailyNewLeads: 100, dailyFirstEmails: 30 }, AE: { enabled: true, dailyNewLeads: 20, dailyFirstEmails: 10 } } };
+    expect(marketSwitchFor(cfg, 'United Arab Emirates')).toMatchObject({ code: 'AE', enabled: true, dailyFirstEmails: 10 });
+    expect(marketSwitchFor(cfg, null)).toMatchObject({ code: 'IN', enabled: true });
+    expect(marketSwitchFor(cfg, 'Atlantis')).toMatchObject({ code: 'IN', enabled: true });
+    expect(marketSwitchFor(cfg, 'United States')).toMatchObject({ code: 'US', enabled: false });
+  });
+
+  it('gives every market a tier and a note', async () => {
+    const { MARKETS } = await import('./markets');
+    for (const m of Object.values(MARKETS)) {
+      expect(m.tier).toBeTruthy();
+      expect(m.note.length).toBeGreaterThan(10);
+    }
+  });
+});

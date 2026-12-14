@@ -1,7 +1,7 @@
 import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from '@appzeto/integrations';
-import { companyDedupeKey, isNonCompanyDomain, registrableDomain } from '@appzeto/shared';
+import { companyDedupeKey, countrySpellings, HOME_COUNTRY, isNonCompanyDomain, marketSwitchFor, registrableDomain } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -116,6 +116,21 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   const remaining = campaign.dailyResearchLimit - createdToday;
   if (remaining <= 0) return { skipped: 'daily research limit reached', createdToday };
 
+  // Settings → Markets: a switched-off country gets no discovery; each country has a daily lead cap.
+  const markets = await ai.settings.get('markets.config');
+  const primary = marketSwitchFor(markets, campaign.countries[0]);
+  if (!primary.enabled) return { skipped: `${primary.name} is switched off in Settings → Markets` };
+  const marketToday = new Map<string, number>();
+  const leadsToday = async (code: string) => {
+    if (!marketToday.has(code)) {
+      const spellings = countrySpellings(code);
+      const country = code === HOME_COUNTRY ? { OR: [{ country: null }, { country: { in: spellings } }] } : { country: { in: spellings } };
+      marketToday.set(code, await prisma.lead.count({ where: { createdAt: { gte: startOfDay }, company: country } }));
+    }
+    return marketToday.get(code)!;
+  };
+  if ((await leadsToday(primary.code)) >= primary.dailyNewLeads) return { skipped: `daily lead limit for ${primary.name} reached (Settings → Markets)` };
+
   const cfg = await ai.settings.get('discovery.config');
   const wanted = new Set(campaign.discoverySources);
   const usable = deps.providers.filter(
@@ -225,6 +240,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   // 5. Create leads for real prospects above the intent threshold.
   let created = 0;
   let rejected = 0;
+  let skippedByMarket = 0;
   for (const c of classified) {
     const cand = batch[c.index];
     if (!cand) continue;
@@ -233,6 +249,12 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
       continue;
     }
     if (created >= remaining) break;
+    const country = c.country ?? cand.r.country ?? campaign.countries[0] ?? null;
+    const sw = marketSwitchFor(markets, country);
+    if (!sw.enabled || (await leadsToday(sw.code)) >= sw.dailyNewLeads) {
+      skippedByMarket++;
+      continue;
+    }
     const website = cand.domain ? (cand.r.website ?? (cand.r.url ? new URL(cand.r.url).origin : null)) : null;
     const res = await upsertCompanyAndLead(
       prisma,
@@ -240,7 +262,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
         name: (cand.r.companyName ?? c.companyName)!,
         website,
         industry: c.industry,
-        country: c.country ?? cand.r.country ?? campaign.countries[0] ?? null,
+        country,
         city: c.city ?? cand.r.city ?? null,
         address: cand.r.address ?? null,
         phone: cand.r.phone ?? null,
@@ -250,6 +272,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     );
     if (res.leadCreated) {
       created++;
+      marketToday.set(sw.code, (marketToday.get(sw.code) ?? 0) + 1);
       await deps.enqueueResearch({ companyId: res.companyId, leadId: res.leadId, campaignId });
     }
   }
@@ -260,6 +283,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     filteredByRules: filtered,
     classified: classified.length,
     rejectedByScreening: rejected,
+    skippedByMarket,
     leadsCreated: created,
     errors,
     isMock: planned.isMock || usable.some((p) => p.isMock),

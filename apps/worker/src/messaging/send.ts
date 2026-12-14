@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
-import { inSendWindow, inWhatsAppServiceWindow, isFreeMailbox, marketFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
+import { countrySpellings, HOME_COUNTRY, inSendWindow, inWhatsAppServiceWindow, isFreeMailbox, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
 import type { ChannelProvider } from './channels';
@@ -98,7 +98,21 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
     const market = marketFor(lead.company.country);
     const sendWin = sendWindowFor(policy.sendWindow, lead.company.country, contact.timezone);
     if (!isWhatsApp && market?.businessEmailOnly && isFreeMailbox(contact.email)) return reject(`${market.name}: cold email only to business addresses, not a personal mailbox`);
+    // Settings → Markets: a switched-off country waits (checked again every 6 hours) instead of being dropped.
+    const sw = marketSwitchFor(await deps.ai.settings.get('markets.config'), lead.company.country);
+    if (!sw.enabled) throw new DeferError(new Date(Date.now() + 6 * 3_600_000), `${sw.name} is switched off in Settings → Markets`);
     if (!inSendWindow(sendWin)) throw new DeferError(nextSendWindowStart(sendWin), market && market.code !== 'IN' ? `Outside ${market.name} business hours` : 'Outside the send window');
+    if (meta.kind === 'first_outreach') {
+      const spellings = countrySpellings(sw.code);
+      const company = sw.code === HOME_COUNTRY ? { OR: [{ country: null }, { country: { in: spellings } }] } : { country: { in: spellings } };
+      const marketToday = await prisma.message.count({
+        where: { sentAt: { gte: startOfUtcDay() }, meta: { path: ['kind'], equals: 'first_outreach' }, conversation: { lead: { company } } },
+      });
+      if (marketToday >= sw.dailyFirstEmails) {
+        const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);
+        throw new DeferError(nextSendWindowStart(sendWin, tomorrow), `Daily first-email limit for ${sw.name} (${sw.dailyFirstEmails}) reached`);
+      }
+    }
     const sentToday = await prisma.message.count({ where: { direction: 'OUTBOUND', status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: startOfUtcDay() }, conversation: { channel: 'EMAIL' }, authorType: 'AI' } });
     if (!isWhatsApp && sentToday >= policy.maxEmailsPerDay) {
       const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);

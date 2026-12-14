@@ -2,7 +2,7 @@ import { type Job, type Processor, type Queue, UnrecoverableError } from 'bullmq
 import { type AiService, BudgetExceededError } from '@appzeto/ai';
 import type { PrismaClient } from '@appzeto/database';
 import type { DiscoveryProvider } from '@appzeto/integrations';
-import { JOB_PRIORITY } from '@appzeto/shared';
+import { JOB_PRIORITY, marketSwitchFor, parseSetting, SETTINGS } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { runDiscovery } from '../agents/discovery';
 import { researchCompany } from '../agents/research';
@@ -178,11 +178,20 @@ export function isWithinSchedule(schedule: Schedule, now = new Date()): boolean 
  * (window / runsPerDay) hours. Job ids make double-enqueueing impossible.
  */
 export async function campaignTick(prisma: PrismaClient, discoveryQueue: Queue, log: Logger) {
-  const campaigns = await prisma.campaign.findMany({ where: { status: 'ACTIVE' }, select: { id: true, schedule: true, endsAt: true, startsAt: true } });
+  const campaigns = await prisma.campaign.findMany({ where: { status: 'ACTIVE' }, select: { id: true, schedule: true, endsAt: true, startsAt: true, countries: true } });
+  // Campaigns whose country is switched off in Settings → Markets do not run (and use no run slots).
+  const stored = await prisma.systemSetting.findUnique({ where: { key: 'markets.config' } });
+  let markets = SETTINGS['markets.config'].default as { markets: Record<string, { enabled: boolean; dailyNewLeads: number; dailyFirstEmails: number }> };
+  try {
+    if (stored) markets = parseSetting('markets.config', stored.value);
+  } catch (err) {
+    log.warn({ err: String(err) }, 'invalid markets.config, using defaults');
+  }
   const now = new Date();
   let enqueued = 0;
   for (const c of campaigns) {
     if ((c.startsAt && c.startsAt > now) || (c.endsAt && c.endsAt < now)) continue;
+    if (!marketSwitchFor(markets, c.countries[0]).enabled) continue;
     const schedule = (c.schedule ?? {}) as Schedule;
     if (!isWithinSchedule(schedule, now)) continue;
     const runsPerDay = Math.max(1, schedule.runsPerDay ?? 2);

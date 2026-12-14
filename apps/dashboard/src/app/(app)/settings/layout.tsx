@@ -11,6 +11,7 @@ const TABS = [
   { href: '/settings/integrations', label: 'Integrations', perm: 'integrations:manage' },
   { href: '/settings/compliance', label: 'Compliance', perm: 'compliance:manage' },
   { href: '/settings/users', label: 'Users', perm: 'users:read' },
+  { href: '/settings/markets', label: 'Markets', perm: 'settings:manage' },
   { href: '/settings/appearance', label: 'Appearance', perm: null },
 ];
 

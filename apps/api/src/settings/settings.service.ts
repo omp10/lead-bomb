@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { Prisma } from '@appzeto/database';
-import { LIVE_EVENTS_CHANNEL, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
+import { Prisma } from '@appzeto/database';
+import { DEFAULT_MARKET_SWITCH, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { AuditLogService } from '../common/audit-log.service';
 import { PrismaService } from '../infra/prisma.service';
 import { RedisService } from '../infra/redis.service';
@@ -14,6 +14,35 @@ export class SettingsService {
     private readonly redis: RedisService,
     private readonly audit: AuditLogService,
   ) {}
+
+/** Every market with its switch, recommendation and today's activity, for Settings → Markets. */
+  async marketsOverview() {
+    const config = await this.get('markets.config');
+    const since = new Date(new Date().setUTCHours(0, 0, 0, 0));
+    const rows = await this.prisma.db.$queryRaw<{ country: string | null; total: number; today: number; firstEmailsToday: number }[]>(Prisma.sql`
+      SELECT c."country" AS country,
+             count(DISTINCT l."id")::int AS total,
+             count(DISTINCT l."id") FILTER (WHERE l."createdAt" >= ${since})::int AS today,
+             count(DISTINCT m."id")::int AS "firstEmailsToday"
+      FROM "Lead" l
+      JOIN "Company" c ON c."id" = l."companyId"
+      LEFT JOIN "Conversation" cv ON cv."leadId" = l."id"
+      LEFT JOIN "Message" m ON m."conversationId" = cv."id" AND m."sentAt" >= ${since} AND m."meta"->>'kind' = 'first_outreach'
+      GROUP BY 1`);
+    const stats = new Map<string, { total: number; today: number; firstEmailsToday: number }>();
+    for (const r of rows) {
+      const code = marketCode(r.country) ?? 'IN';
+      const s = stats.get(code) ?? { total: 0, today: 0, firstEmailsToday: 0 };
+      stats.set(code, { total: s.total + r.total, today: s.today + r.today, firstEmailsToday: s.firstEmailsToday + r.firstEmailsToday });
+    }
+    const markets = Object.values(MARKETS).map((m) => ({
+      code: m.code, name: m.name, flag: m.flag, region: m.region, timezone: m.timezone, workDays: m.workDays, currency: m.currency,
+      businessEmailOnly: m.businessEmailOnly, tier: m.tier, note: m.note,
+      switch: config.markets[m.code] ?? DEFAULT_MARKET_SWITCH,
+      stats: stats.get(m.code) ?? { total: 0, today: 0, firstEmailsToday: 0 },
+    }));
+    return { tiers: MARKET_TIERS, markets };
+  }
 
   async getAll(): Promise<Record<string, unknown>> {
     const rows = await this.prisma.db.systemSetting.findMany();

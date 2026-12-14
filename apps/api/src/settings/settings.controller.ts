@@ -13,6 +13,12 @@ export class SettingsController {
     return this.settings.getAll();
   }
 
+  @Get('markets/overview')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  markets() {
+    return this.settings.marketsOverview();
+  }
+
   /** Body is the full new value for the key; it is validated against that key's schema. */
   @Put(':key')
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)

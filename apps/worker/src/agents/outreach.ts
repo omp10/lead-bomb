@@ -1,6 +1,6 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
-import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance } from '@appzeto/shared';
+import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -122,6 +122,9 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   if (lead0.aiPaused) return { skipped: 'AI paused for this lead' };
   if (!['QUALIFIED', 'NEW', 'RESEARCHING', 'UNQUALIFIED'].includes(lead0.stage)) return { skipped: `lead is ${lead0.stage}` };
   if (!opts.requestedById && lead0.stage !== 'QUALIFIED') return { skipped: 'lead is not qualified' };
+  // No AI spend on drafts for a country that is switched off (a person can still ask for one).
+  const sw = marketSwitchFor(await deps.ai.settings.get('markets.config'), lead0.company.country);
+  if (!sw.enabled && !opts.requestedById) return { skipped: `${sw.name} is switched off in Settings → Markets` };
 
   // Pick the best reachable contact: decision makers first, never suppressed or bounced.
   const candidates = lead0.company.contacts

@@ -21,16 +21,30 @@ export interface Market {
   businessEmailOnly: boolean;
   /** Extra rules for the AI writing to this market. */
   emailRules: string;
+  /** Our recommendation for when to switch it on. */
+  tier: MarketTier;
+  /** Why, in one or two sentences, shown on the Markets page. */
+  note: string;
 }
 
+export type MarketTier = 'home' | 'start' | 'next' | 'later' | 'low' | 'avoid';
+export const MARKET_TIERS: { tier: MarketTier; label: string; hint: string }[] = [
+  { tier: 'home', label: 'Home market', hint: 'Where Appzeto is based.' },
+  { tier: 'start', label: 'Start now', hint: 'English-speaking, strong demand, permissive cold-email rules.' },
+  { tier: 'next', label: 'Next (after 2 weeks)', hint: 'Good buyers, stricter rules: business addresses only.' },
+  { tier: 'later', label: 'Later', hint: 'Big budgets but smaller English-speaking market, or better in Arabic.' },
+  { tier: 'low', label: 'Lower budgets', hint: 'Fine for low-cost offerings such as websites.' },
+  { tier: 'avoid', label: 'Not recommended yet', hint: 'Strict GDPR and mostly non-English buyers.' },
+];
+
 const GCC_RULES =
-  'Gulf business etiquette: formal, polite and brief; use "Dear {Name}" or "Hello {Company} team". Never mention religion, politics or the royal family. Respect that the work week is Monday to Friday. UAE anti-spam rules: identify Appzeto clearly and keep the opt-out.';
+  'Gulf business etiquette: formal, polite and brief; use "Dear {Name}" or "Hello {Company} team". Never mention religion, politics or the ruling families. Respect the local work week and holidays. Gulf anti-spam rules: identify Appzeto clearly and keep the opt-out.';
 const GDPR_RULES =
   'GDPR/PECR market: write only to business addresses; say in one sentence why you are contacting this business (a specific observation); keep it short; never imply an existing relationship. The opt-out link must be respected immediately.';
 const US_RULES = 'CAN-SPAM market: honest subject line, no deceptive claims; the footer with postal address and opt-out is added automatically.';
 const GENERIC_RULES = 'International prospect: plain, friendly international English; avoid India-specific references and idioms.';
 
-const M = (code: string, name: string, flag: string, timezone: string, region: Market['region'], currency: string, rules: string, opts: { workDays?: number[]; businessEmailOnly?: boolean } = {}): Market => ({
+const M = (code: string, name: string, flag: string, timezone: string, region: Market['region'], currency: string, rules: string, opts: { workDays?: number[]; businessEmailOnly?: boolean } = {}): Omit<Market, 'tier' | 'note'> => ({
   code,
   name,
   flag,
@@ -43,6 +57,37 @@ const M = (code: string, name: string, flag: string, timezone: string, region: M
 });
 
 const SUN_THU = [7, 1, 2, 3, 4];
+
+const ADVICE: Record<string, { tier: MarketTier; note: string }> = {
+  IN: { tier: 'home', note: 'Home market. Most small businesses have no website, so expect more phone-only leads.' },
+  AE: { tier: 'start', note: 'Best first market: English business culture, 1.5 h behind India, heavy spend on apps and websites, many owners already buy from Indian agencies.' },
+  US: { tier: 'start', note: 'Largest market; CAN-SPAM allows B2B cold email with an opt-out. Emails go out in US hours (night in India), which suits automation. Needs USD pricing ready.' },
+  GB: { tier: 'next', note: 'Strong buyers of apps and websites. PECR/GDPR: business addresses only (enforced). Start once email quality is proven.' },
+  AU: { tier: 'next', note: 'High budgets, English. Spam Act: only addresses the business publishes (enforced as business-only).' },
+  CA: { tier: 'next', note: 'English, US-like demand. CASL is strict: only published business addresses, clear identity and opt-out.' },
+  SG: { tier: 'next', note: 'English business hub with high budgets and many SMEs online. Few email restrictions for B2B.' },
+  SA: { tier: 'later', note: 'Large budgets (Vision 2030 digitisation) but responds best to Arabic; Sun–Thu work week.' },
+  QA: { tier: 'later', note: 'Wealthy, small market; English widely used in business. Sun–Thu work week.' },
+  KW: { tier: 'later', note: 'Small market with good budgets; Arabic helps. Sun–Thu work week.' },
+  BH: { tier: 'later', note: 'Small, English-friendly business market. Sun–Thu work week.' },
+  OM: { tier: 'later', note: 'Small market; Arabic preferred. Sun–Thu work week.' },
+  IE: { tier: 'later', note: 'English but GDPR: business addresses only. Small market.' },
+  NZ: { tier: 'later', note: 'English, good budgets, small market. Business addresses only.' },
+  MY: { tier: 'later', note: 'English widely used in business; mid budgets.' },
+  HK: { tier: 'later', note: 'English business hub, high budgets, competitive local agencies.' },
+  PH: { tier: 'low', note: 'English, growing SMEs, low budgets.' },
+  ID: { tier: 'low', note: 'Large SME market, mostly Bahasa-speaking, low budgets.' },
+  NP: { tier: 'low', note: 'Close to India, low budgets; good for websites and simple apps.' },
+  BD: { tier: 'low', note: 'Large SME market, low budgets.' },
+  LK: { tier: 'low', note: 'English-friendly, low budgets.' },
+  NG: { tier: 'low', note: 'English, fast-growing digital economy, payment collection can be harder.' },
+  KE: { tier: 'low', note: 'English, active tech scene, low-to-mid budgets.' },
+  ZA: { tier: 'low', note: 'English, mid budgets. POPIA: business addresses only.' },
+  EG: { tier: 'low', note: 'Large market, Arabic preferred, low budgets.' },
+  DE: { tier: 'avoid', note: 'Very strict on unsolicited email (UWG); buyers expect German.' },
+  FR: { tier: 'avoid', note: 'Strict GDPR enforcement; buyers expect French.' },
+  NL: { tier: 'avoid', note: 'GDPR and strong local agencies; better through partnerships.' },
+};
 
 export const MARKETS: Record<string, Market> = Object.fromEntries(
   [
@@ -72,8 +117,9 @@ export const MARKETS: Record<string, Market> = Object.fromEntries(
     M('NG', 'Nigeria', '🇳🇬', 'Africa/Lagos', 'Africa', 'NGN', GENERIC_RULES),
     M('KE', 'Kenya', '🇰🇪', 'Africa/Nairobi', 'Africa', 'KES', GENERIC_RULES),
     M('ZA', 'South Africa', '🇿🇦', 'Africa/Johannesburg', 'Africa', 'ZAR', 'South Africa (POPIA): business addresses only; identify Appzeto and keep the opt-out.', { businessEmailOnly: true }),
+    M('HK', 'Hong Kong', '🇭🇰', 'Asia/Hong_Kong', 'Asia Pacific', 'HKD', GENERIC_RULES),
     M('EG', 'Egypt', '🇪🇬', 'Africa/Cairo', 'Africa', 'EGP', GENERIC_RULES, { workDays: SUN_THU }),
-  ].map((m) => [m.code, m]),
+  ].map((m) => [m.code, { ...m, ...ADVICE[m.code]! }]),
 );
 
 const ALIASES: Record<string, string> = {
@@ -163,3 +209,14 @@ export const FUNNEL_STAGES = {
   meetings: ['MEETING_BOOKED'],
   won: ['CONVERTED'],
 } as const;
+
+/**
+ * The switch for a lead's or campaign's country. Leads with no or an unknown country
+ * count as home. A country missing from the config is off.
+ */
+export function marketSwitchFor(config: { markets: Record<string, { enabled: boolean; dailyNewLeads: number; dailyFirstEmails: number }> }, country?: string | null) {
+  const known = marketFor(country);
+  const code = known?.code ?? HOME_COUNTRY;
+  const sw = config.markets[code] ?? { enabled: false, dailyNewLeads: 0, dailyFirstEmails: 0 };
+  return { code, name: MARKETS[code]?.name ?? code, ...sw };
+}

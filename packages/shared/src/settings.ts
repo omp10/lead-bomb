@@ -71,6 +71,18 @@ export const outreachPolicySchema = z.object({
   autoSendReplies: z.boolean().default(true),
 });
 
+/** Per-country master switch: a market that is off gets no discovery and no cold email. */
+export const marketSwitchSchema = z.object({
+  enabled: z.boolean(),
+  /** New leads per day from discovery in this country (all campaigns together). */
+  dailyNewLeads: z.number().int().min(0).max(1000),
+  /** First emails per day to this country (all campaigns together). Replies are never capped. */
+  dailyFirstEmails: z.number().int().min(0).max(500),
+});
+export const marketsConfigSchema = z.object({ markets: z.record(z.string().regex(/^[A-Z]{2}$/), marketSwitchSchema) });
+export type MarketSwitch = z.infer<typeof marketSwitchSchema>;
+export const DEFAULT_MARKET_SWITCH: MarketSwitch = { enabled: false, dailyNewLeads: 20, dailyFirstEmails: 10 };
+
 export const discoveryConfigSchema = z.object({
   queriesPerRun: z.number().int().min(1).max(20),
   resultsPerQuery: z.number().int().min(1).max(20),
@@ -234,6 +246,11 @@ export const SETTINGS = {
   'scoring.config': {
     schema: scoringConfigSchema,
     default: DEFAULT_SCORING_CONFIG,
+  },
+  /** Only India is on until an admin switches a country on in Settings → Markets. */
+  'markets.config': {
+    schema: marketsConfigSchema,
+    default: { markets: { IN: { enabled: true, dailyNewLeads: 100, dailyFirstEmails: 30 } } } as { markets: Record<string, MarketSwitch> },
   },
 } as const;
 

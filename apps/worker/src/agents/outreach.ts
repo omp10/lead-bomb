@@ -1,5 +1,6 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
+import { chooseOpener } from '../learning/learning';
 import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
@@ -144,13 +145,16 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   }
   if (!contact) return { skipped: 'no reachable email contact (missing, bounced, suppressed or withdrawn)' };
 
-  const { primary, facts, approved, market, playbook } = await gatherContext(deps, leadId, agentRunId);
+  const { lead: full, primary, facts, approved, market, playbook } = await gatherContext(deps, leadId, agentRunId);
+  // A/B test: two openers per agent and city; the weekly review keeps the one that gets replies and meetings.
+  const opener = full.campaign?.agent ? await chooseOpener(prisma, full.campaign.agent, lead0.company.city) : null;
   const firstName = contact.fullName?.split(/\s+/)[0] ?? null;
   const input = [
     `Recipient: ${contact.fullName ?? 'unknown name'}${contact.title ? `, ${contact.title}` : ''} at ${lead0.company.name}`,
     `Offering to introduce: ${primary ? primary.name : 'Appzeto custom software and websites'}`,
     market,
     playbook ? `${playbook}\nOpen with the playbook angle tied to a fact about this business, and end with ONE of the qualifying questions instead of a generic call request when it fits.` : '',
+    opener ? `Opening angle for THIS email (use it instead of the playbook angle): ${opener.angle}` : '',
     'Facts about the business:',
     ...facts,
     'Approved Appzeto material (the only claims you may make about Appzeto):',
@@ -187,6 +191,7 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
 
   const meta: MessageMeta = { kind: 'first_outreach', aiMock: isMock, guardrails: violations, personalisation: draft.personalisation };
   const result = await prisma.$transaction(async (tx) => {
+    if (opener) await tx.lead.update({ where: { id: leadId }, data: { openerVariantId: opener.id } });
     const conv = await tx.conversation.create({
       data: { leadId, contactId: contact.id, channel: 'EMAIL', mode: 'AI', status: 'OPEN', subject: draft.subject.slice(0, 200) },
     });

@@ -358,5 +358,5 @@ export class KnowledgeController {
   }
 }
 
-@Module({ controllers: [KnowledgeController], providers: [KnowledgeService] })
+@Module({ controllers: [KnowledgeController], providers: [KnowledgeService], exports: [KnowledgeService] })
 export class KnowledgeModule {}

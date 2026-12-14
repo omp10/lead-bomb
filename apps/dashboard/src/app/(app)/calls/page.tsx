@@ -9,6 +9,7 @@ import { api, errorMessage, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label, stageTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { LeadsTabs } from '@/components/leads-tabs';
 
 type Outcome = 'whatsapp_yes' | 'call_back' | 'no_answer' | 'not_interested' | 'wrong_number';
 interface CallLead {
@@ -113,6 +114,7 @@ export default function CallListPage() {
 
   return (
     <>
+      <LeadsTabs />
       <PageHeader
         title="Call list"
         description="Leads with a phone number but no email. Call, then record what happened. If they agree to WhatsApp, the AI takes the chat from there."

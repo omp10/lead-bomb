@@ -81,7 +81,7 @@ async function main() {
 
   // Only queues with a real processor are registered. Later stages add theirs here.
   const processors: Partial<Record<QueueName, Processor>> = {
-    [QUEUES.SYSTEM]: createSystemProcessor({ prisma, log, control, pool, discoveryQueue }),
+    [QUEUES.SYSTEM]: createSystemProcessor({ prisma, log, control, pool, discoveryQueue, ai }),
     [QUEUES.DOCUMENT_PROCESSING]: createDocumentProcessor({ prisma, ai, control, log }),
     [QUEUES.DISCOVERY]: createDiscoveryProcessor(pipelineDeps),
     [QUEUES.RESEARCH]: createResearchProcessor(pipelineDeps),
@@ -110,6 +110,7 @@ async function main() {
   });
 
   await systemQueue.upsertJobScheduler('heartbeat', { every: 60_000 }, { name: 'heartbeat', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
+  await systemQueue.upsertJobScheduler('opener-review', { pattern: '30 3 * * 1' }, { name: 'opener-review', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
   await systemQueue.upsertJobScheduler('campaign-tick', { every: 15 * 60_000 }, { name: 'campaign-tick', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
 
   await followUpQueue.upsertJobScheduler('follow-up-tick', { every: 5 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });

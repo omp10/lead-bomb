@@ -613,6 +613,10 @@ model Lead {
   scoreHistory   LeadScoreHistory[]
   facts          LeadFact[]
   demoLinks      DemoLink[]
+  /// A/B test: which opener the first email used
+  openerVariantId String?
+  openerVariant   OpenerVariant? @relation(fields: [openerVariantId], references: [id], onDelete: SetNull)
+  teachQuestions  TeachQuestion[]
   projectBrief   ProjectBrief?
   notes          Note[]
   conversations  Conversation[]
@@ -1208,6 +1212,8 @@ model SalesAgent {
   updatedAt            DateTime @updatedAt @db.Timestamptz
 
   campaigns Campaign[]
+  openers   OpenerVariant[]
+  examples  ConversationExample[]
 }
 
 enum DemoKind {
@@ -1284,4 +1290,89 @@ model ProjectBrief {
   updatedAt    DateTime @updatedAt @db.Timestamptz
 
   lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+enum TeachStatus {
+  OPEN
+  ANSWERED
+  DISMISSED
+}
+
+/// A question an agent could not answer from approved knowledge. A person answers it once;
+/// the answer becomes approved knowledge (FAQ) every agent can use.
+model TeachQuestion {
+  id                  String      @id @default(cuid())
+  question            String
+  /// Normalised question, used to group repeats
+  questionKey         String
+  /// How many times prospects asked it while open
+  timesAsked          Int         @default(1)
+  leadId              String?
+  conversationId      String?
+  agentKey            String?
+  status              TeachStatus @default(OPEN)
+  answer              String?
+  knowledgeDocumentId String?
+  answeredById        String?
+  answeredAt          DateTime?   @db.Timestamptz
+  createdAt           DateTime    @default(now()) @db.Timestamptz
+  updatedAt           DateTime    @updatedAt @db.Timestamptz
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([status, updatedAt])
+  @@index([questionKey])
+}
+
+enum ExampleStatus {
+  SUGGESTED
+  APPROVED
+  REJECTED
+}
+
+/// A conversation that ended in a booked meeting. Once a person approves it, the agent
+/// sees it as an example of what works.
+model ConversationExample {
+  id             String        @id @default(cuid())
+  conversationId String        @unique
+  agentId        String?
+  city           String?
+  country        String?
+  /// Plain transcript (prospect / us), trimmed
+  transcript     String
+  note           String?
+  status         ExampleStatus @default(SUGGESTED)
+  decidedById    String?
+  decidedAt      DateTime?     @db.Timestamptz
+  createdAt      DateTime      @default(now()) @db.Timestamptz
+
+  agent SalesAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([status, agentId])
+}
+
+enum VariantStatus {
+  ACTIVE
+  WINNER
+  RETIRED
+}
+
+/// A/B test of first-email openers per agent and segment (city|language).
+/// Two ACTIVE variants per segment; each week a clear winner is kept and a challenger added.
+model OpenerVariant {
+  id        String        @id @default(cuid())
+  agentId   String
+  segment   String
+  /// The angle the first email opens with
+  angle     String
+  status    VariantStatus @default(ACTIVE)
+  /// "seed", "playbook pain point", "ai challenger" or "person"
+  origin    String
+  decidedAt DateTime?     @db.Timestamptz
+  createdAt DateTime      @default(now()) @db.Timestamptz
+
+  agent SalesAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  leads Lead[]
+
+  @@index([agentId, segment, status])
 }

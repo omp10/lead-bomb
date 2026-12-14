@@ -3,6 +3,8 @@ import type { PrismaClient } from '@appzeto/database';
 import type { Logger } from 'pino';
 import type { BrowserPool } from '../browser/pool';
 import type { AgentControl } from '../runtime/agent-control';
+import type { AiService } from '@appzeto/ai';
+import { reviewOpeners } from '../learning/learning';
 import { campaignTick } from './pipeline';
 
 interface Deps {
@@ -11,13 +13,14 @@ interface Deps {
   control: AgentControl;
   pool: BrowserPool;
   discoveryQueue: Queue;
+  ai: AiService;
 }
 
 /**
  * System jobs. `heartbeat` records that the worker is alive (it runs even during an
  * emergency stop on purpose). `campaign-tick` schedules discovery for active campaigns.
  */
-export function createSystemProcessor({ prisma, log, control, pool, discoveryQueue }: Deps): Processor {
+export function createSystemProcessor({ prisma, log, control, pool, discoveryQueue, ai }: Deps): Processor {
   return async (job: Job) => {
     switch (job.name) {
       case 'heartbeat': {
@@ -32,6 +35,8 @@ export function createSystemProcessor({ prisma, log, control, pool, discoveryQue
         if (state.emergencyStop || state.pausedAgents.includes('DISCOVERY')) return { skipped: 'discovery stopped' };
         return campaignTick(prisma, discoveryQueue, log);
       }
+      case 'opener-review':
+        return reviewOpeners({ prisma, ai, log });
       default:
         throw new Error(`Unknown system job: ${job.name}`);
     }

@@ -1,4 +1,5 @@
 import type { AiService } from '@appzeto/ai';
+import { suggestExample } from '../learning/learning';
 import { UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { notifyLeadOwners, type Prisma, type PrismaClient } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
@@ -248,6 +249,8 @@ export async function bookMeeting(
     .join('\n\n');
   await queueMessage(deps, conv.id, body, { kind: 'meeting_confirmation', meetingId: meeting.id, approvedById: input.approvedById, calendarMock: event.isMock }, `confirm-${meeting.id}-${slot.start.getTime()}`, 'SYSTEM');
   await scheduleReminders(deps, meeting.id, slot.start, cfg);
+  // A booked meeting makes this conversation a candidate example for the agent (a person approves it).
+  if (!existing) await suggestExample(prisma, conv.leadId).catch((err) => deps.log.warn({ err: (err as Error).message }, 'example suggestion failed'));
   await deps.meetingQueue.add('briefing', { meetingId: meeting.id }, { jobId: `briefing-${meeting.id}-${slot.start.getTime()}`, priority: JOB_PRIORITY.MEETING });
   await notifyLeadOwners(prisma, conv.leadId, {
     type: existing ? 'meeting.rescheduled' : 'meeting.booked',

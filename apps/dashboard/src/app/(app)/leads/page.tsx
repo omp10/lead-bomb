@@ -10,6 +10,7 @@ import { api, errorMessage, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label, STAGES, stageTone, TEMPERATURES, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { LeadsTabs } from '@/components/leads-tabs';
 
 interface LeadRow {
   id: string;
@@ -216,6 +217,7 @@ function LeadsInner() {
 
   return (
     <>
+      <LeadsTabs />
       <PageHeader
         title="Leads"
         description={q.data ? `${q.data.total} lead${q.data.total === 1 ? '' : 's'}` : undefined}

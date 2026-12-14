@@ -10,6 +10,7 @@ import { api, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label, stageTone, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { LeadsTabs } from '@/components/leads-tabs';
 
 type Funnel = { total: number; qualified: number; contacted: number; replied: number; meetings: number; won: number };
 interface CountryRow extends Funnel { code: string; name: string; flag: string; region: string; currency: string }
@@ -57,6 +58,7 @@ export default function InternationalPage() {
 
   return (
     <>
+      <LeadsTabs />
       <PageHeader
         title="International"
         description="Leads outside India, by country. Cold emails go out in each prospect's own business hours and work week."

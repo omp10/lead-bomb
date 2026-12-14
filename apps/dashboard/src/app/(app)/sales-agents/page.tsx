@@ -112,6 +112,12 @@ export default function SalesAgentsPage() {
       <PageHeader
         title="Sales agents"
         description="One agent per product line. Each finds its own kind of business, pitches with its own angle and asks its own qualifying questions. Edit a playbook to change how it sells."
+        actions={
+          <div className="flex gap-2">
+            <LinkButton href="/demos">Demos</LinkButton>
+            <LinkButton href="/teach" variant="primary">Teach it</LinkButton>
+          </div>
+        }
       />
       {q.isLoading ? (
         <Spinner />

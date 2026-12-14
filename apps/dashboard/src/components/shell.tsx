@@ -3,8 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Activity, Bell, Bot, BookOpen, Building2, CalendarDays, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
-  Menu, Moon, Package, Phone, PlayCircle, Settings, ShieldAlert, Sun, Users, Wallet, X,
+  Activity, Bell, Bot, BookOpen, Building2, CalendarDays, ChevronRight, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
+  Menu, Moon, Package, Phone, PlayCircle, Plug, Settings, ShieldAlert, Sun, Users, Wallet, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -16,87 +16,100 @@ import { Button, ConfirmButton, Spinner, useToast } from './ui';
 import { useTheme } from '@/lib/theme';
 import { BrandLogo } from './brand';
 
-type NavItem = { href: string; label: string; icon: ReactNode; perm?: string; badge?: 'approvals' };
-const NAV: { title?: string; items: NavItem[] }[] = [
-  {
-    items: [
-      { href: '/', label: 'Overview', icon: <LayoutDashboard className="size-4" />, perm: 'leads:read' },
-      { href: '/inbox', label: 'Inbox', icon: <Inbox className="size-4" />, perm: 'conversations:read' },
-      { href: '/approvals', label: 'Approvals', icon: <ClipboardCheck className="size-4" />, perm: 'approvals:decide', badge: 'approvals' },
-      { href: '/meetings', label: 'Meetings', icon: <CalendarDays className="size-4" />, perm: 'leads:read' },
-    ],
-  },
-  {
-    title: 'Pipeline',
-    items: [
-      { href: '/sales-agents', label: 'Sales agents', icon: <Bot className="size-4" />, perm: 'campaigns:read' },
-      { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read' },
-      { href: '/international', label: 'International', icon: <Globe2 className="size-4" />, perm: 'leads:read' },
-      { href: '/calls', label: 'Call list', icon: <Phone className="size-4" />, perm: 'leads:read' },
-      { href: '/campaigns', label: 'Campaigns', icon: <Megaphone className="size-4" />, perm: 'campaigns:read' },
-    ],
-  },
-  {
-    title: 'Content',
-    items: [
-      { href: '/offerings', label: 'Catalogue', icon: <Package className="size-4" />, perm: 'offerings:read' },
-      { href: '/demos', label: 'Demos and portfolio', icon: <PlayCircle className="size-4" />, perm: 'offerings:read' },
-      { href: '/knowledge', label: 'Knowledge base', icon: <BookOpen className="size-4" />, perm: 'knowledge:read' },
-    ],
-  },
-  {
-    title: 'Operations',
-    items: [
-      { href: '/agents', label: 'Engine status', icon: <Activity className="size-4" />, perm: 'agents:read' },
-      { href: '/usage', label: 'Usage & costs', icon: <Wallet className="size-4" />, perm: 'usage:read' },
-      { href: '/settings', label: 'Settings', icon: <Settings className="size-4" />, perm: 'settings:manage' },
-      { href: '/settings/users', label: 'Users', icon: <Users className="size-4" />, perm: 'users:read' },
-    ],
-  },
+type NavItem = { href: string; label: string; icon: ReactNode; perm?: string; badge?: 'approvals'; also?: string[] };
+
+/** What a salesperson uses every day: four screens. */
+const MAIN: NavItem[] = [
+  { href: '/', label: 'Today', icon: <Sun className="size-4" />, perm: 'leads:read' },
+  { href: '/sales-agents', label: 'Agents', icon: <Bot className="size-4" />, perm: 'campaigns:read', also: ['/teach'] },
+  { href: '/inbox', label: 'Conversations', icon: <Inbox className="size-4" />, perm: 'conversations:read', badge: 'approvals' },
+  { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/international', '/calls'] },
 ];
 
-const isActive = (path: string, href: string) => (href === '/' ? path === '/' : href === '/settings' ? path === '/settings' || (path.startsWith('/settings/') && !path.startsWith('/settings/users')) : path.startsWith(href));
+/** Set up once by an admin; hidden from everyone else. */
+const SETUP: NavItem[] = [
+  { href: '/settings/markets', label: 'Markets', icon: <Globe2 className="size-4" /> },
+  { href: '/settings/integrations', label: 'Integrations', icon: <Plug className="size-4" /> },
+  { href: '/settings/users', label: 'Users', icon: <Users className="size-4" /> },
+  { href: '/usage', label: 'Budget', icon: <Wallet className="size-4" /> },
+  { href: '/agents', label: 'Engine status', icon: <Activity className="size-4" /> },
+  { href: '/campaigns', label: 'Campaigns', icon: <Megaphone className="size-4" /> },
+  { href: '/offerings', label: 'Catalogue', icon: <Package className="size-4" /> },
+  { href: '/demos', label: 'Demos and portfolio', icon: <PlayCircle className="size-4" /> },
+  { href: '/knowledge', label: 'Knowledge', icon: <BookOpen className="size-4" /> },
+  { href: '/meetings', label: 'Meetings', icon: <CalendarDays className="size-4" /> },
+  { href: '/approvals', label: 'Approvals', icon: <ClipboardCheck className="size-4" /> },
+  { href: '/overview', label: 'Reports', icon: <LayoutDashboard className="size-4" /> },
+  { href: '/settings', label: 'Other settings', icon: <Settings className="size-4" /> },
+];
+
+const isActive = (path: string, it: NavItem) =>
+  it.href === '/'
+    ? path === '/'
+    : it.href === '/settings'
+      ? path === '/settings' || ['/settings/appearance', '/settings/compliance'].some((p) => path.startsWith(p))
+      : [it.href, ...(it.also ?? [])].some((h) => path.startsWith(h));
+
+function NavLink({ it, path, onNavigate, badge }: { it: NavItem; path: string; onNavigate?: () => void; badge?: number }) {
+  const active = isActive(path, it);
+  return (
+    <li>
+      <Link
+        href={it.href}
+        onClick={onNavigate}
+        aria-current={active ? 'page' : undefined}
+        className={clsx('flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors', active ? 'bg-muted font-medium text-fg' : 'text-fg-muted hover:bg-muted/60 hover:text-fg')}
+      >
+        {it.icon}
+        <span className="flex-1">{it.label}</span>
+        {badge ? <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{badge}</span> : null}
+      </Link>
+    </li>
+  );
+}
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   const can = useCan();
   const live = useLive();
+  const admin = can('settings:manage');
+  const inSetup = SETUP.some((it) => isActive(path, it));
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(localStorage.getItem('nav.setup') === 'open'), []);
+  const toggle = () => {
+    localStorage.setItem('nav.setup', open ? 'closed' : 'open');
+    setOpen(!open);
+  };
   return (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4" aria-label="Main">
       <Link href="/" className="flex items-center gap-2 px-2" onClick={onNavigate}>
         <BrandLogo className="h-8" />
         <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-accent-fg">AI</span>
       </Link>
-      {NAV.map((group, i) => {
-        const items = group.items.filter((it) => !it.perm || can(it.perm));
-        if (!items.length) return null;
-        return (
-          <div key={i}>
-            {group.title && <div className="mb-1 px-2 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">{group.title}</div>}
-            <ul className="space-y-0.5">
-              {items.map((it) => (
-                <li key={it.href}>
-                  <Link
-                    href={it.href}
-                    onClick={onNavigate}
-                    aria-current={isActive(path, it.href) ? 'page' : undefined}
-                    className={clsx(
-                      'flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors',
-                      isActive(path, it.href) ? 'bg-muted font-medium text-fg' : 'text-fg-muted hover:bg-muted/60 hover:text-fg',
-                    )}
-                  >
-                    {it.icon}
-                    <span className="flex-1">{it.label}</span>
-                    {it.badge === 'approvals' && live.approvals ? (
-                      <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{live.approvals}</span>
-                    ) : null}
-                  </Link>
-                </li>
+      <ul className="space-y-0.5">
+        {MAIN.filter((it) => !it.perm || can(it.perm)).map((it) => (
+          <NavLink key={it.href} it={it} path={path} onNavigate={onNavigate} badge={it.badge === 'approvals' ? live.approvals || undefined : undefined} />
+        ))}
+      </ul>
+      {admin && (
+        <div>
+          <button
+            onClick={toggle}
+            aria-expanded={open || inSetup}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase hover:text-fg"
+          >
+            <ChevronRight className={clsx('size-3.5 transition-transform', (open || inSetup) && 'rotate-90')} />
+            Setup
+          </button>
+          {(open || inSetup) && (
+            <ul className="mt-1 space-y-0.5">
+              {SETUP.map((it) => (
+                <NavLink key={it.href} it={it} path={path} onNavigate={onNavigate} />
               ))}
             </ul>
-          </div>
-        );
-      })}
+          )}
+        </div>
+      )}
       <div className="mt-auto px-2 text-[11px] text-fg-subtle">
         <span className={clsx('mr-1.5 inline-block size-1.5 rounded-full', live.connected ? 'bg-emerald-500' : 'bg-fg-subtle')} />
         {live.connected ? 'Live updates on' : 'Reconnecting…'}

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
   Bell, Bot, BookOpen, Building2, CalendarDays, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
-  Menu, Moon, Package, Settings, ShieldAlert, Sun, Users, Wallet, X,
+  Menu, Moon, Package, Phone, Settings, ShieldAlert, Sun, Users, Wallet, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -31,6 +31,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read' },
       { href: '/international', label: 'International', icon: <Globe2 className="size-4" />, perm: 'leads:read' },
+      { href: '/calls', label: 'Call list', icon: <Phone className="size-4" />, perm: 'leads:read' },
       { href: '/campaigns', label: 'Campaigns', icon: <Megaphone className="size-4" />, perm: 'campaigns:read' },
     ],
   },

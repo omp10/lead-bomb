@@ -20,6 +20,7 @@ import { KnowledgeModule } from './knowledge/knowledge.module';
 import { UsageModule } from './usage/usage.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { LeadsModule } from './leads/leads.module';
+import { CallsModule } from './calls/calls.module';
 import { AuditsModule } from './audits/audits.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
@@ -57,6 +58,7 @@ export class AppModule {
         UsageModule,
         CampaignsModule,
         LeadsModule,
+        CallsModule,
         AuditsModule,
         ScoringModule,
         ConversationsModule,

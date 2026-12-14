@@ -1,4 +1,3 @@
-◇ injected env (30) from ..\..\.env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
 -- AlterTable
 ALTER TABLE "Campaign" ADD COLUMN     "agentId" TEXT;
 

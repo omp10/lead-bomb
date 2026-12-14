@@ -48,7 +48,7 @@ export class GooglePlacesProvider implements DiscoveryProvider {
     const data = await fetchJson<PlacesResponse>('google-places', 'https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': this.apiKey, 'X-Goog-FieldMask': FIELD_MASK },
-      body: JSON.stringify({ textQuery: q.query.slice(0, 400), pageSize: Math.min(q.count, 20), ...(q.countryCode ? { regionCode: q.countryCode } : {}) }),
+      body: JSON.stringify({ textQuery: q.query.slice(0, 400), pageSize: Math.min(q.count, 20), languageCode: 'en', ...(q.countryCode ? { regionCode: q.countryCode } : {}) }),
     });
     return (data.places ?? [])
       .filter((p) => p.businessStatus !== 'CLOSED_PERMANENTLY')

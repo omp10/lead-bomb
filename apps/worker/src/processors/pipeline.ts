@@ -1,7 +1,7 @@
 import { type Job, type Processor, type Queue, UnrecoverableError } from 'bullmq';
 import { type AiService, BudgetExceededError } from '@appzeto/ai';
 import { agentEnabledFor, type PrismaClient } from '@appzeto/database';
-import type { DiscoveryProvider } from '@appzeto/integrations';
+import type { DiscoveryProvider, InstagramClient } from '@appzeto/integrations';
 import { isInternational, JOB_PRIORITY, marketSwitchFor, parseSetting, SETTINGS } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { runDiscovery } from '../agents/discovery';
@@ -21,6 +21,7 @@ interface Deps {
   gate: SearchGate;
   pool: BrowserPool;
   providers: DiscoveryProvider[];
+  instagram?: InstagramClient | null;
   researchQueue: Queue;
   auditQueue: Queue;
   qualificationQueue: Queue;

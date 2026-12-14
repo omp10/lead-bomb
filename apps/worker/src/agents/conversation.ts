@@ -1,5 +1,6 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
-import { notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { enquiriesConfig, notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
 import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
@@ -61,6 +62,14 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
         const lead = await prisma.lead.findFirst({ where: { companyId: contact.companyId }, orderBy: { updatedAt: 'desc' } });
         if (lead) conv = await prisma.conversation.create({ data: { leadId: lead.id, contactId: contact.id, channel: 'WHATSAPP', externalThreadId: p.from, mode: 'AI', status: 'OPEN' } });
       }
+    }
+  }
+  if (!conv && p.channel === 'EMAIL' && fromEmail && !p.isMock) {
+    const domain = registrableDomain(fromEmail.split('@')[1] ?? '');
+    const sender = (await enquiriesConfig(prisma)).emailSenders.find((s) => domain === s.domain || fromEmail.endsWith(`.${s.domain}`) || fromEmail.endsWith(`@${s.domain}`));
+    if (sender) {
+      const r = await receiveEnquiry(deps, { source: sender.source, externalId: p.externalId || ev.id, raw: { text: `${p.subject ?? ''}\n\n${p.text}`.slice(0, 20_000), from: p.from } });
+      return finish('PROCESSED', r.duplicate ? 'Enquiry email already received' : `Enquiry email from ${sender.domain}`);
     }
   }
   if (!conv) {

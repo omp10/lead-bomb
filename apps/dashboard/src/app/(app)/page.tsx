@@ -1,7 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Flame, GraduationCap, MessageSquare, Phone, Video } from 'lucide-react';
+import { CalendarDays, Flame, GraduationCap, Inbox, MessageSquare, Phone, Video } from 'lucide-react';
+import { SOURCE_LABEL } from '@/lib/enquiries';
 import Link from 'next/link';
 import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -21,6 +22,7 @@ interface Today {
     demoLinks: { opens: number; lastOpenedAt: string | null; asset: { title: string } }[];
     conversations: { id: string }[];
   }[];
+  enquiries: { id: string; source: string; name: string | null; phone: string | null; product: string | null; city: string | null; createdAt: string; lead: { id: string; company: { name: string } } | null }[];
   meetings: { id: string; startsAt: string; meetLink: string | null; lead: { id: string; company: { name: string } } }[];
   approvals: { id: string; type: string; reason: string | null; createdAt: string; lead: { id: string; company: { name: string } } | null; message: { conversationId: string; body: string } | null }[];
   takenOver: number;
@@ -66,6 +68,28 @@ export default function TodayPage() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {d.enquiries.length > 0 && (
+            <Card title={<span className="flex items-center gap-2"><Inbox className="size-4 text-emerald-600" /> New enquiries: call first</span>} padded={false} actions={<Link href="/enquiries" className="text-sm text-accent hover:underline">All enquiries</Link>}>
+              <ul>
+                {d.enquiries.map((e) => (
+                  <li key={e.id} className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <Link href={e.lead ? `/leads/${e.lead.id}` : '/enquiries'} className="truncate font-medium hover:underline">{e.lead?.company.name ?? e.name ?? 'Enquiry'}</Link>
+                        <Badge tone="green">{SOURCE_LABEL[e.source] ?? e.source}</Badge>
+                      </div>
+                      <div className="truncate text-xs text-fg-muted">{[e.product, e.city, ago(e.createdAt)].filter(Boolean).join(' · ')}</div>
+                    </div>
+                    {e.phone && (
+                      <a href={`tel:${e.phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs font-medium text-accent-fg">
+                        <Phone className="size-3.5" /> {e.phone}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title={<span className="flex items-center gap-2"><Flame className="size-4 text-red-500" /> Call these now</span>} padded={false}>
             {d.hotLeads.length ? (
               <ul>

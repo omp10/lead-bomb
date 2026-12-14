@@ -17,3 +17,4 @@ export function createPrismaClient({ databaseUrl, maxConnections = 10 }: CreateP
 export * from './scoring-store';
 export * from './messaging';
 export * from './sales-agents';
+export * from './enquiries';

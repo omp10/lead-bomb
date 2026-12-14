@@ -1,6 +1,6 @@
 import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
-import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from '@appzeto/integrations';
+import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult, type InstagramClient, instagramUsername, profileSnippet } from '@appzeto/integrations';
 import { agentEnabledFor } from '@appzeto/database';
 import { companyDedupeKey, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain } from '@appzeto/shared';
 import type { Logger } from 'pino';
@@ -103,6 +103,8 @@ export interface DiscoveryDeps {
   ai: AiService;
   gate: SearchGate;
   providers: DiscoveryProvider[];
+  /** Official Instagram API: enriches results whose website is an Instagram profile. */
+  instagram?: InstagramClient | null;
   log: Logger;
   /** Called for each new lead so research starts. */
   enqueueResearch: (job: { companyId: string; leadId: string; campaignId: string }) => Promise<void>;
@@ -184,14 +186,36 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   const cc = countryCode(campaign.countries[0]);
   const raw: { r: DiscoveryResult; q: DiscoveryQuery }[] = [];
   const errors: string[] = [];
-  for (const q of queries) {
-    const provider = usable.find((p) => p.kinds.includes(q.kind))!;
+  for (const [i, q] of queries.entries()) {
+    // Several providers can answer the same kind (web search and Instagram): take turns.
+    const options = usable.filter((p) => p.kinds.includes(q.kind));
+    const provider = options[i % options.length]!;
     const dq: DiscoveryQuery = { query: q.query, kind: q.kind, countryCode: cc, count: cfg.resultsPerQuery };
     try {
       for (const r of await deps.gate.search(provider, dq, { agentRunId, campaignId })) raw.push({ r, q: dq });
     } catch (err) {
       errors.push(`${q.query}: ${(err as Error).message}`);
       if (err instanceof QuotaExceededError) break;
+    }
+  }
+
+  // 2b. Many small businesses list only their Instagram page: read it through the official API
+  // (bio, followers, and the real website when the bio has one).
+  if (deps.instagram) {
+    let looked = 0;
+    for (const item of raw) {
+      if (item.r.source === 'INSTAGRAM' || looked >= 10) continue;
+      const username = instagramUsername(item.r.website) ?? instagramUsername(item.r.url);
+      if (!username) continue;
+      looked++;
+      try {
+        const p = await deps.instagram.lookup(username);
+        if (!p) continue;
+        item.r = { ...item.r, website: p.website ?? item.r.website, snippet: `${item.r.snippet}\nInstagram @${p.username}: ${profileSnippet(p)}`.slice(0, 2_000), companyName: item.r.companyName ?? p.name ?? undefined };
+      } catch (err) {
+        errors.push(`instagram @${username}: ${(err as Error).message}`);
+        break;
+      }
     }
   }
 
@@ -279,7 +303,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
         address: cand.r.address ?? null,
         phone: cand.r.phone ?? null,
       },
-      { campaignId, source: cand.r.source === 'GOOGLE_PLACES' ? 'GOOGLE_PLACES' : 'BRAVE_SEARCH', sourceUrl: cand.r.url, qualificationReason: `${c.intent} intent: ${c.signal}` },
+      { campaignId, source: cand.r.source === 'GOOGLE_PLACES' ? 'GOOGLE_PLACES' : cand.r.source === 'INSTAGRAM' ? 'INSTAGRAM' : 'BRAVE_SEARCH', sourceUrl: cand.r.url, qualificationReason: `${c.intent} intent: ${c.signal}` },
       [{ kind: evidenceKind(cand.r, cand.q), title: cand.r.title, snippet: `${cand.r.snippet}\n\nScreening: ${c.signal}`, sourceUrl: cand.r.url, confidence: (INTENT_RANK[c.intent] + 1) / 4 }],
     );
     if (res.leadCreated) {

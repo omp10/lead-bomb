@@ -72,6 +72,10 @@ enum DiscoverySource {
   CSV_IMPORT
   MANUAL
   INBOUND
+  INDIAMART
+  JUSTDIAL
+  SULEKHA
+  INSTAGRAM
 }
 
 enum EvidenceKind {
@@ -617,6 +621,7 @@ model Lead {
   openerVariantId String?
   openerVariant   OpenerVariant? @relation(fields: [openerVariantId], references: [id], onDelete: SetNull)
   teachQuestions  TeachQuestion[]
+  enquiries       Enquiry[]
   projectBrief   ProjectBrief?
   notes          Note[]
   conversations  Conversation[]
@@ -1375,4 +1380,55 @@ model OpenerVariant {
   leads Lead[]
 
   @@index([agentId, segment, status])
+}
+
+enum EnquirySource {
+  INDIAMART
+  JUSTDIAL
+  SULEKHA
+  WEBSITE
+  WEBHOOK
+  EMAIL
+  MANUAL
+}
+
+enum EnquiryStatus {
+  RECEIVED
+  PROCESSED
+  DUPLICATE
+  IGNORED
+  FAILED
+}
+
+/// A buyer who contacted us (IndiaMART, Justdial, Sulekha, our site, n8n, a pasted message).
+/// Stored raw first, then turned into a lead routed to the right sales agent.
+model Enquiry {
+  id         String        @id @default(cuid())
+  source     EnquirySource
+  /// The source's own id (IndiaMART UNIQUE_QUERY_ID, email message id); stops duplicates
+  externalId String?
+  /// Original payload or text, kept for audit; untrusted
+  raw        Json
+  name       String?
+  company    String?
+  email      String?
+  phone      String?
+  city       String?
+  state      String?
+  country    String?
+  product    String?
+  message    String?
+  agentKey   String?
+  status     EnquiryStatus @default(RECEIVED)
+  error      String?
+  leadId     String?
+  receivedAt DateTime      @default(now()) @db.Timestamptz
+  createdAt  DateTime      @default(now()) @db.Timestamptz
+  updatedAt  DateTime      @updatedAt @db.Timestamptz
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@unique([source, externalId])
+  @@index([status, createdAt])
+  @@index([leadId])
 }

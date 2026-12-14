@@ -4,6 +4,7 @@ import type { PrismaClient } from '@appzeto/database';
 import { JOB_PRIORITY, type WorkerEnv } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { ingestInbound, pollGmail, replyToConversation } from '../agents/conversation';
+import { processEnquiry, pullIndiaMart } from '../enquiries/enquiries';
 import { draftFirstOutreach, draftFollowUp } from '../agents/outreach';
 import { ChannelNotConnectedError, type ChannelProvider } from '../messaging/channels';
 import { sendMessage } from '../messaging/send';
@@ -23,6 +24,7 @@ export interface MessagingDeps {
   followUpQueue: Queue;
   qualificationQueue: Queue;
   meetingQueue: Queue;
+  researchQueue?: Queue;
 }
 
 function unrecoverable(err: unknown): never {
@@ -38,6 +40,9 @@ export function createConversationProcessor(deps: MessagingDeps): Processor {
       return ingestInbound(deps, job.data.webhookEventId);
     }
     if (job.name === 'gmail-poll') return pollGmail(deps);
+    // Enquiries are deterministic apart from parsing free text; a buyer waiting on a call should not wait on a pause.
+    if (job.name === 'enquiry') return processEnquiry(deps, job.data.enquiryId);
+    if (job.name === 'indiamart-pull') return pullIndiaMart(deps);
     if (job.name === 'reply') {
       const conv = await deps.prisma.conversation.findUnique({ where: { id: job.data.conversationId }, select: { leadId: true, lead: { select: { campaignId: true, company: { select: { name: true } } } } } });
       if (!conv) return { skipped: 'conversation deleted' };

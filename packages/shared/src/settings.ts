@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ENQUIRIES_DEFAULT, enquiriesConfigSchema } from './enquiries';
 import { DEFAULT_MEETINGS_CONFIG, meetingsConfigSchema } from './meetings';
 import { DEFAULT_SCORING_CONFIG, scoringConfigSchema, validateScoringConfig } from './scoring';
 
@@ -253,6 +254,10 @@ export const SETTINGS = {
     default: { provider: 'meta' } as { provider: 'meta' | 'aisensy' },
   },
   /** Only India is on until an admin switches a country on in Settings → Markets. */
+  'enquiries.config': {
+    schema: enquiriesConfigSchema,
+    default: ENQUIRIES_DEFAULT,
+  },
   'markets.config': {
     schema: marketsConfigSchema,
     default: { markets: { IN: { enabled: true, dailyNewLeads: 100, dailyFirstEmails: 30 } } } as { markets: Record<string, MarketSwitch> },

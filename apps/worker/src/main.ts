@@ -5,7 +5,7 @@ import { Redis } from 'ioredis';
 import pino from 'pino';
 import { createAiService } from '@appzeto/ai';
 import { createPrismaClient, ensureSalesAgents } from '@appzeto/database';
-import { BraveSearchProvider, type DiscoveryProvider, GooglePlacesProvider, MockDiscoveryProvider } from '@appzeto/integrations';
+import { BraveSearchProvider, type DiscoveryProvider, GooglePlacesProvider, MockDiscoveryProvider, InstagramClient, InstagramProvider } from '@appzeto/integrations';
 import { DEFAULT_JOB_OPTIONS, JOB_PRIORITY, loadEnv, QUEUE_CONCURRENCY, QUEUES, type QueueName, workerEnvSchema } from '@appzeto/shared';
 import { SearchGate } from './agents/search-gate';
 import { BrowserPool } from './browser/pool';
@@ -34,7 +34,15 @@ function discoveryProviders(): DiscoveryProvider[] {
   const providers: DiscoveryProvider[] = [];
   if (env.BRAVE_SEARCH_API_KEY) providers.push(new BraveSearchProvider(env.BRAVE_SEARCH_API_KEY));
   if (env.GOOGLE_PLACES_API_KEY) providers.push(new GooglePlacesProvider(env.GOOGLE_PLACES_API_KEY));
+  const ig = instagramClient();
+  const web = providers.find((p) => p.id === 'BRAVE_SEARCH');
+  if (ig && web) providers.push(new InstagramProvider(web, ig));
   return providers;
+}
+
+function instagramClient() {
+  if (env.DISCOVERY_MOCK || !env.INSTAGRAM_ACCESS_TOKEN || !env.INSTAGRAM_BUSINESS_ID || !env.INSTAGRAM_GRAPH_API_VERSION) return null;
+  return new InstagramClient(env.INSTAGRAM_ACCESS_TOKEN, env.INSTAGRAM_BUSINESS_ID, env.INSTAGRAM_GRAPH_API_VERSION);
 }
 
 async function main() {
@@ -76,8 +84,8 @@ async function main() {
   const followUpQueue = queue(QUEUES.FOLLOW_UP);
   const meetingQueue = queue(QUEUES.MEETING);
   const storageDir = path.resolve(repoRoot, env.STORAGE_DIR);
-  const pipelineDeps = { prisma, ai, control, log, gate, pool, providers, researchQueue, auditQueue, qualificationQueue, outreachQueue, storageDir };
-  const messagingDeps = { prisma, ai, control, log, env, channels, conversationQueue, outreachQueue, followUpQueue, qualificationQueue, meetingQueue };
+  const pipelineDeps = { prisma, ai, control, log, gate, pool, providers, instagram: instagramClient(), researchQueue, auditQueue, qualificationQueue, outreachQueue, storageDir };
+  const messagingDeps = { prisma, ai, control, log, env, channels, conversationQueue, outreachQueue, followUpQueue, qualificationQueue, meetingQueue, researchQueue };
 
   // Only queues with a real processor are registered. Later stages add theirs here.
   const processors: Partial<Record<QueueName, Processor>> = {
@@ -115,6 +123,7 @@ async function main() {
 
   await followUpQueue.upsertJobScheduler('follow-up-tick', { every: 5 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });
   await meetingQueue.upsertJobScheduler('meetings-tick', { every: 15 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.MEETING } });
+  await conversationQueue.upsertJobScheduler('indiamart-pull', { every: 5 * 60_000 }, { name: 'indiamart-pull', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
   await conversationQueue.upsertJobScheduler('gmail-poll', { every: 2 * 60_000 }, { name: 'gmail-poll', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
 
   log.info({ queues: Object.keys(processors) }, 'worker started');

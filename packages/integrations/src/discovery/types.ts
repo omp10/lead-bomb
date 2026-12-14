@@ -1,5 +1,5 @@
 import { marketCode } from '@appzeto/shared';
-export type DiscoverySourceId = 'BRAVE_SEARCH' | 'GOOGLE_PLACES' | 'HUNTER' | 'CSV_IMPORT' | 'MANUAL';
+export type DiscoverySourceId = 'BRAVE_SEARCH' | 'GOOGLE_PLACES' | 'HUNTER' | 'INSTAGRAM' | 'CSV_IMPORT' | 'MANUAL';
 
 export interface DiscoveryQuery {
   query: string;

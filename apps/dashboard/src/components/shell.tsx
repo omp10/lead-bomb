@@ -23,7 +23,7 @@ const MAIN: NavItem[] = [
   { href: '/', label: 'Today', icon: <Sun className="size-4" />, perm: 'leads:read' },
   { href: '/sales-agents', label: 'Agents', icon: <Bot className="size-4" />, perm: 'campaigns:read', also: ['/teach'] },
   { href: '/inbox', label: 'Conversations', icon: <Inbox className="size-4" />, perm: 'conversations:read', badge: 'approvals' },
-  { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/international', '/calls'] },
+  { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/international', '/calls', '/enquiries'] },
 ];
 
 /** Set up once by an admin; hidden from everyone else. */

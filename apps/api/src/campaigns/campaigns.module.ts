@@ -8,7 +8,7 @@ import { ZodPipe } from '../common/zod';
 import { QueueService } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
 
-const SOURCES = ['BRAVE_SEARCH', 'GOOGLE_PLACES', 'WEBSITE', 'DIRECTORY', 'NEWS', 'JOB_LISTING', 'SOCIAL_PUBLIC', 'HUNTER', 'CSV_IMPORT', 'MANUAL', 'INBOUND'] as const;
+const SOURCES = ['BRAVE_SEARCH', 'GOOGLE_PLACES', 'WEBSITE', 'DIRECTORY', 'NEWS', 'JOB_LISTING', 'SOCIAL_PUBLIC', 'HUNTER', 'INSTAGRAM', 'CSV_IMPORT', 'MANUAL', 'INBOUND'] as const;
 const CHANNELS = ['EMAIL', 'WHATSAPP', 'WEBCHAT', 'LINKEDIN', 'X', 'PHONE', 'MANUAL'] as const;
 
 const scheduleSchema = z.object({

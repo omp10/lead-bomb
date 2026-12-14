@@ -9,3 +9,4 @@ export * from './channels/whatsapp';
 export * from './channels/aisensy';
 export * from './channels/mock';
 export * from './channels/calendar';
+export * from './discovery/instagram';

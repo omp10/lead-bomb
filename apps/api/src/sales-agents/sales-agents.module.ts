@@ -118,7 +118,7 @@ export class SalesAgentsService {
         industries: [],
         countries: [country],
         cities: input.cities,
-        discoverySources: ['GOOGLE_PLACES', 'BRAVE_SEARCH'],
+        discoverySources: ['GOOGLE_PLACES', 'BRAVE_SEARCH', 'INSTAGRAM'],
         channels: ['EMAIL'],
         dailyResearchLimit: input.dailyResearchLimit,
         dailyOutreachLimit: input.dailyOutreachLimit,

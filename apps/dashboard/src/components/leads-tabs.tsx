@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 const TABS = [
   { href: '/leads', label: 'All leads' },
   { href: '/international', label: 'International desk' },
+  { href: '/enquiries', label: 'Enquiries' },
   { href: '/calls', label: 'Call list' },
 ];
 

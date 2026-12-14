@@ -9,6 +9,7 @@ import { ago } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { type WhatsAppProviders, WhatsAppProviderCard } from '@/components/whatsapp-provider';
+import { LeadSourcesCard } from '@/components/lead-sources';
 
 interface Integrations {
   whatsappProviders?: WhatsAppProviders;
@@ -93,6 +94,7 @@ function IntegrationsInner() {
           )}
         </Card>
         {whatsappProviders && <WhatsAppProviderCard providers={whatsappProviders} />}
+        <LeadSourcesCard />
       </div>
     </>
   );

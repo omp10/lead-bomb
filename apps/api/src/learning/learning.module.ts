@@ -122,7 +122,7 @@ export class LearningService {
     const viaLead = all ? {} : { lead: { assignedToId: user.id } };
     const start = new Date(Date.now() - 16 * 3_600_000); // "today" in India: the last 16 hours is close enough for a status line
     const dayEnd = new Date(Date.now() + 24 * 3_600_000);
-    const [hot, meetings, approvals, waiting, agents, teach, examples] = await Promise.all([
+    const [hot, meetings, approvals, waiting, agents, teach, examples, enquiries] = await Promise.all([
       db.lead.findMany({
         where: { ...leadScope, temperature: { in: ['HOT', 'WARM'] }, stage: { notIn: ['LOST', 'DISQUALIFIED', 'CONVERTED', 'MEETING_BOOKED'] } },
         orderBy: [{ temperature: 'asc' }, { totalScore: 'desc' }, { updatedAt: 'desc' }],
@@ -153,6 +153,13 @@ export class LearningService {
       db.salesAgent.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, key: true, name: true, enabledIndia: true, enabledInternational: true } }),
       db.teachQuestion.count({ where: { status: 'OPEN' } }),
       db.conversationExample.count({ where: { status: 'SUGGESTED' } }),
+      // Buyers who contacted us in the last two days: they usually ask several companies, so speed wins.
+      db.enquiry.findMany({
+        where: { status: 'PROCESSED', createdAt: { gte: new Date(Date.now() - 48 * 3_600_000) }, lead: { is: { ...leadScope, lastContactedAt: null, stage: { notIn: ['LOST', 'DISQUALIFIED'] } } } },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: { id: true, source: true, name: true, phone: true, product: true, city: true, createdAt: true, lead: { select: { id: true, company: { select: { name: true } } } } },
+      }),
     ]);
     const lines = await db.$queryRaw<{ agentId: string; found: bigint; sent: bigint; replies: bigint }[]>`
       SELECT a.id AS "agentId",
@@ -165,6 +172,7 @@ export class LearningService {
     const byAgent = new Map(lines.map((l) => [l.agentId, { found: Number(l.found), sent: Number(l.sent), replies: Number(l.replies) }]));
     return {
       hotLeads: hot,
+      enquiries,
       meetings,
       approvals,
       takenOver: waiting,

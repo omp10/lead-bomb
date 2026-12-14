@@ -33,6 +33,16 @@ export const baseEnvSchema = z.object({
   WHATSAPP_GRAPH_API_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).optional()),
   /** AiSensy API Campaign key (Developer → API Campaign key). Used when Settings → Integrations picks AiSensy. */
   AISENSY_API_KEY: optionalString,
+  /** IndiaMART Lead Manager CRM key (Lead Manager → Import/Export Leads → Pull API). */
+  INDIAMART_CRM_KEY: optionalString,
+  /** Secret part of our IndiaMART Push API address: /api/v1/webhooks/indiamart/<secret>. */
+  INDIAMART_PUSH_SECRET: optionalString,
+  /** Bearer token for /api/v1/webhooks/enquiries (n8n, website forms, Zapier). */
+  ENQUIRY_WEBHOOK_TOKEN: optionalString,
+  /** Instagram Graph API (business discovery): a long-lived token and our Instagram business account id. */
+  INSTAGRAM_ACCESS_TOKEN: optionalString,
+  INSTAGRAM_BUSINESS_ID: optionalString,
+  INSTAGRAM_GRAPH_API_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).optional()),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({

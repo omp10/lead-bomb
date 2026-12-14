@@ -24,6 +24,7 @@ import { CallsModule } from './calls/calls.module';
 import { SalesAgentsModule } from './sales-agents/sales-agents.module';
 import { DemosModule } from './demos/demos.module';
 import { LearningModule } from './learning/learning.module';
+import { EnquiriesModule } from './enquiries/enquiries.module';
 import { AuditsModule } from './audits/audits.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
@@ -65,6 +66,7 @@ export class AppModule {
         SalesAgentsModule,
         DemosModule,
         LearningModule,
+        EnquiriesModule,
         AuditsModule,
         ScoringModule,
         ConversationsModule,

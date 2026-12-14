@@ -78,6 +78,14 @@ server {
         limit_req zone=azai_public burst=10 nodelay;
         proxy_pass http://azai_api;
     }
+    location ^~ /api/v1/webhooks/indiamart/ {
+        limit_req zone=azai_public burst=20 nodelay;
+        proxy_pass http://azai_api;
+    }
+    location = /api/v1/webhooks/enquiries {
+        limit_req zone=azai_public burst=20 nodelay;
+        proxy_pass http://azai_api;
+    }
     location ^~ /api/v1/d/ {
         limit_req zone=azai_public burst=10 nodelay;
         proxy_pass http://azai_api;

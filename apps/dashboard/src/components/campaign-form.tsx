@@ -35,6 +35,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const SOURCES = [
   { value: 'BRAVE_SEARCH', label: 'Web search (Brave)' },
   { value: 'GOOGLE_PLACES', label: 'Google Places (business listings)' },
+  { value: 'INSTAGRAM', label: 'Instagram business profiles (official API; needs web search)' },
 ];
 const CHANNELS = [
   { value: 'EMAIL', label: 'Email' },

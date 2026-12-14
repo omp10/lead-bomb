@@ -49,6 +49,14 @@ Base URL: `http://localhost:4000/api/v1` (health endpoints are at the root). All
 | GET | `/agents/control` | `agents:read` | `{ emergencyStop, pausedAgents }` |
 | POST | `/agents/control/emergency-stop` | `agents:emergency_stop` | Stops all agent work within ~5 seconds |
 | POST | `/agents/control/resume` | `agents:control` | |
+| GET | `/agents/runs?status=&agent=&leadId=&limit=` | `agents:read` | Recent agent runs with lead, cost, error and output (max 200) |
+
+## Dashboard
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/overview?tz=` | `leads:read` | Pipeline by stage and temperature, hot leads, upcoming meetings, inbox counts, pending approvals and failed runs (null without the permission), last 7 days of new leads and sent messages bucketed in `tz` (default Asia/Kolkata) |
+| GET | `/events` | signed in | Server-Sent Events. `data: {"changed":[topics],"unread":n,"approvals":n,"emergencyStop":bool}` when something changed (approvals and emergencyStop are null without the permission); topics are `notifications`, `approvals`, `conversations`, `meetings`, `leads`, `agents`. A comment ping every 25 s; the stream ends after 10 minutes and the client reconnects |
 
 ## Knowledge base (RAG)
 

@@ -2,7 +2,7 @@
 
 Autonomous, agentic sales and business-development platform for [Appzeto](https://appzeto.com). It discovers businesses with real buying intent, researches and audits their websites, matches them to Appzeto's products, qualifies them, talks to them, and books meetings for the sales team, inside strict cost, safety and compliance limits.
 
-> **Status: Stage 7 of 9 done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations, meetings).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression), and meeting booking (free slots from Google Calendar, booking with a Meet link only after the prospect picks a time, reschedules, reminders, AI briefings) all work. The dashboard comes in a later stage. See [docs/architecture.md §9](docs/architecture.md#9-milestones).
+> **Status: Stage 8 of 9 done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression), and meeting booking (free slots from Google Calendar, booking with a Meet link only after the prospect picks a time, reschedules, reminders, AI briefings) all work, operated from an admin dashboard (overview, inbox, approvals, meetings, leads, campaigns, catalogue, knowledge, agents, usage, settings; light/dark; live updates). Production deploy comes in stage 9. See [docs/architecture.md §9](docs/architecture.md#9-milestones).
 >
 > **AI modes:** `AI_MODE=mock` (default) uses a clearly labelled fake provider: keyword-style embeddings and canned `[MOCK]` answers, no cost, no network. `AI_MODE=live` + `OPENAI_API_KEY` uses OpenAI. After switching, call `POST /api/v1/knowledge/reindex-all`.
 >
@@ -30,16 +30,19 @@ pnpm db:up                  # Postgres + pgvector, Redis
 pnpm db:deploy              # apply migrations
 pnpm db:seed                # roles, first admin, settings, Appzeto catalogue
 pnpm build
-pnpm dev                    # API on :4000, worker
+pnpm dev                    # API on :4000, worker, dashboard on :3000
 ```
 
-Check it is running: `http://localhost:4000/health/ready` should return `{"status":"ok","database":"ok","redis":"ok"}`.
+Check it is running: `http://localhost:4000/health/ready` should return `{"status":"ok","database":"ok","redis":"ok"}`. Then open `http://localhost:3000` and sign in with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` from `.env`.
+
+The dashboard reaches the API server-side at `API_INTERNAL_URL` (default `http://localhost:4000`); the browser only talks to the dashboard. Set it in `apps/dashboard/.env.local` if the API runs elsewhere.
 
 ## Layout
 
 ```
 apps/api          NestJS REST API (auth, RBAC, settings, catalogue, knowledge, campaigns, leads, usage)
 apps/worker       BullMQ worker: agent runtime, browser pool + crawler, discovery and research agents, scheduler
+apps/dashboard    Next.js admin dashboard (server-side session proxy, live updates over SSE)
 packages/shared   env validation, permissions, queues, scoring engine, crypto, SSRF-safe fetch
 packages/ai       OpenAI/mock providers, model routing, budget guard, tool registry, RAG
 packages/integrations  Brave Search, Google Places, Hunter clients + labelled mock discovery

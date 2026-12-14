@@ -1,0 +1,48 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Semantic colours: components use these, so the theme lives in one place. */
+@theme {
+  --color-bg: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-muted: #f1f1f3;
+  --color-line: #e4e4e7;
+  --color-fg: #18181b;
+  --color-fg-muted: #5f5f6a;
+  --color-fg-subtle: #a1a1aa;
+  --color-accent: #4f46e5;
+  --color-accent-fg: #ffffff;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.dark {
+  --color-bg: #0c0c0f;
+  --color-surface: #16161a;
+  --color-muted: #202026;
+  --color-line: #2c2c33;
+  --color-fg: #f4f4f5;
+  --color-fg-muted: #a1a1aa;
+  --color-fg-subtle: #6b6b76;
+  --color-accent: #818cf8;
+  --color-accent-fg: #0c0c0f;
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Message bodies keep the prospect's line breaks. */
+.prose-msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

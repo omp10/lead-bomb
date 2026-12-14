@@ -25,6 +25,7 @@ import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MeetingsModule } from './meetings/meetings.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({})
 export class AppModule {
@@ -61,6 +62,7 @@ export class AppModule {
         ConversationsModule,
         WebhooksModule,
         MeetingsModule,
+        DashboardModule,
       ],
       providers: [
         // Order matters: rate limit first, then authentication/permissions.

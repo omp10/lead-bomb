@@ -1,6 +1,6 @@
 # Appzeto AI — System Architecture
 
-Status: **Stages 0–7 complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations, meetings). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
+Status: **Stages 0–8 complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
 
 ---
 
@@ -66,7 +66,7 @@ A **modular monolith** run as three processes that share packages and one databa
 ```
                          ┌──────────────── VPS (Docker Compose) ────────────────┐
  Browser ──HTTPS──► Nginx ─┬─► dashboard (Next.js)                               │
- Webhooks (Gmail push,     └─► api (NestJS: REST + Socket.IO + webhooks)         │
+ Webhooks (Gmail push,     └─► api (NestJS: REST + SSE + webhooks)              │
   WhatsApp, Calendar) ───────►   │  auth/RBAC · CRUD · approvals · inbox         │
                                  │  enqueue jobs ─────────┐                      │
                                  ▼                        ▼                      │
@@ -81,11 +81,11 @@ A **modular monolith** run as three processes that share packages and one databa
 
 | Process | Responsibility | Why separate |
 |---|---|---|
-| `apps/api` | HTTP API, auth, RBAC, webhooks (verify → store `WebhookEvent` → enqueue), Socket.IO, admin operations | Must stay responsive; never runs a browser or a long LLM loop |
+| `apps/api` | HTTP API, auth, RBAC, webhooks (verify → store `WebhookEvent` → enqueue), live-update stream (SSE), admin operations | Must stay responsive; never runs a browser or a long LLM loop |
 | `apps/worker` | All agents, queues, schedulers, Playwright pool | CPU/memory heavy; restartable on its own; keeps working when nobody has the dashboard open |
-| `apps/dashboard` | Admin UI | Talks only to the API |
+| `apps/dashboard` | Admin UI plus a thin server-side proxy (`/bff/*`) that holds the session in httpOnly cookies | Talks only to the API |
 
-Real-time: the worker publishes events to Redis pub/sub, the API relays them to Socket.IO rooms, the dashboard updates.
+Real-time: the API streams small change notices to each signed-in dashboard over Server-Sent Events (`GET /events`). Every few seconds it compares cheap per-user fingerprints (unread notifications, pending approvals, inbox, meetings, leads, agent runs) and sends only the topics that changed; the dashboard then refetches those screens. See ADR-019.
 
 ### Shared packages
 
@@ -260,9 +260,9 @@ The real figures come from `UsageLog`; the spending caps hold regardless of the 
 
 ```
 apps/
-  api/            NestJS API (REST, Socket.IO, webhooks)
+  api/            NestJS API (REST, SSE, webhooks)
   worker/         BullMQ processors, agents, Playwright pool
-  dashboard/      Next.js admin (stage 8)
+  dashboard/      Next.js admin dashboard
 packages/
   shared/         env, enums, permissions, queues, scoring, URL guard, crypto
   database/       Prisma schema, migrations, seed

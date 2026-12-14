@@ -13,3 +13,6 @@ backups/
 .DS_Store
 *.tsbuildinfo
 .claude/settings.local.json
+
+# Next.js
+apps/dashboard/next-env.d.ts

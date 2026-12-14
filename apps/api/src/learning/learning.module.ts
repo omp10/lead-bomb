@@ -124,11 +124,12 @@ export class LearningService {
     const dayEnd = new Date(Date.now() + 24 * 3_600_000);
     const [hot, meetings, approvals, waiting, agents, teach, examples, enquiries] = await Promise.all([
       db.lead.findMany({
-        where: { ...leadScope, temperature: { in: ['HOT', 'WARM'] }, stage: { notIn: ['LOST', 'DISQUALIFIED', 'CONVERTED', 'MEETING_BOOKED'] } },
-        orderBy: [{ temperature: 'asc' }, { totalScore: 'desc' }, { updatedAt: 'desc' }],
-        take: 8,
+        where: { ...leadScope, OR: [{ temperature: { in: ['HOT', 'WARM'] } }, { ultraHotAt: { gte: new Date(Date.now() - 72 * 3_600_000) } }], stage: { notIn: ['LOST', 'DISQUALIFIED', 'CONVERTED', 'MEETING_BOOKED'] } },
+        // Prospects who just said they want to buy come first, then by temperature and score.
+        orderBy: [{ ultraHotAt: { sort: 'desc', nulls: 'last' } }, { temperature: 'asc' }, { totalScore: 'desc' }, { updatedAt: 'desc' }],
+        take: 10,
         select: {
-          id: true, temperature: true, totalScore: true, qualificationReason: true, lastContactedAt: true,
+          id: true, temperature: true, totalScore: true, qualificationReason: true, lastContactedAt: true, ultraHotAt: true, ultraHotReason: true,
           company: { select: { name: true, city: true, phone: true, country: true } },
           campaign: { select: { agent: { select: { name: true } } } },
           demoLinks: { where: { opens: { gt: 0 } }, select: { opens: true, lastOpenedAt: true, asset: { select: { title: true } } }, take: 2, orderBy: { lastOpenedAt: 'desc' } },

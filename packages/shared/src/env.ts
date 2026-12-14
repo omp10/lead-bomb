@@ -57,6 +57,8 @@ export const apiEnvSchema = baseEnvSchema.extend({
 });
 
 export const workerEnvSchema = baseEnvSchema.extend({
+  /** Prospect messages handled at the same time (each waits mostly on the AI). Raise for big campaigns. */
+  CONVERSATION_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(12),
   BROWSER_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   /** Empty = Playwright's bundled Chromium (Docker/VPS). "chrome" or "msedge" = installed browser (useful on Windows). */
   BROWSER_CHANNEL: z.preprocess(emptyToUndefined, z.enum(['chrome', 'msedge']).optional()),

@@ -1,9 +1,10 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
+import { onProspectMessage } from './signals';
 import { enquiriesConfig, notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
 import { receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
-import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -157,6 +158,15 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     return finish('PROCESSED', `opt-out ("${optOut}")`, { messageId: message.id });
   }
 
+  // ── Language and buying signals: deterministic, every message from the known contact ──
+  if (senderVerified) {
+    try {
+      await onProspectMessage(deps, { leadId: lead.id, companyName: lead.company.name, contactId: contact?.id ?? null, conversationId: fullConv.id, text: ownText });
+    } catch (err) {
+      deps.log.warn({ err: (err as Error).message, leadId: lead.id }, 'buying-signal check failed');
+    }
+  }
+
   // ── Who answers? ──
   const humanReason =
     fullConv.mode !== 'AI' ? `conversation is ${fullConv.mode}` : lead.aiPaused ? 'AI paused for this lead' : !senderVerified ? 'sender is not the known contact' : null;
@@ -292,7 +302,7 @@ Reply rules:
 - If they want a call or meeting (or to move one), set meetingInterest=true and write a short friendly line; do NOT list or suggest times: available slots are appended automatically.
 - If numbered slots were offered and the prospect clearly picks one, set intent=slot_choice, slotChoice to its number and choiceQuote to their exact words; reply with a short thank-you (the booking confirmation is sent automatically). Never set slotChoice when they are unsure, ask a question, or suggest a different time.
 - Never claim a meeting is booked or confirmed.
-- Plain text, no markdown, no links, no signature (added automatically). Short: 30–150 words. Match their language and tone.
+- Plain text, no markdown, no links, no signature (added automatically). Short: 30–150 words. Write in the language given in "language" and match their tone.
 - Leave reply empty for out-of-office messages and for opt-outs.
 - Demos: when the prospect asks for a demo, app link, video, brochure, examples or past work, or is clearly interested, put up to 2 ids from the demo list in demoIds and mention them in one short line ("I have added our demo video below"). Never write URLs; links are added automatically. Do not resend a demo already shared.
 - Custom projects: fill brief with requirements the prospect stated (what to build, users, features, platforms, integrations, reference apps, budget, deadline, decision maker). When a project brief is being collected, ask for ONE missing item per message, naturally.
@@ -442,11 +452,15 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
 
   const open = await openProposal(prisma, conversationId);
   const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
+  // The language of their latest message wins; a very short one ("ok") falls back to what we know.
+  const detected = detectLanguage(latestInbound.body);
+  const replyLanguage: ChatLanguage = detected.confidence >= 0.6 ? detected.language : ((conv.contact?.language as ChatLanguage | null) ?? detected.language);
   const input = [
     open ? `Slots we offered (numbered):\n${open.slots.map((sl, i) => `${i + 1}) ${sl.start.toISOString()} – ${sl.end.toISOString()} (shown to them in ${open.proposal.timezone})`).join('\n')}` : 'No meeting slots are currently on offer.',
     upcoming ? `Already booked: a call on ${upcoming.startsAt.toISOString()} (${upcoming.prospectTimezone ?? ''}).` : '',
     `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city}${isInternational(lead.company.country) ? `, ${lead.company.country}` : ''})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
     marketGuidance(lead.company.country),
+    `language: ${replyLanguage}. ${languageGuide(replyLanguage)}`,
     lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'questions', 'objections']) : '',
     lead.matches[0] ? `Offering discussed: ${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '',
     demos.length

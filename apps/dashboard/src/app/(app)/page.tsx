@@ -13,6 +13,8 @@ import { useCan, useMe } from '@/lib/session';
 interface Today {
   hotLeads: {
     id: string;
+    ultraHotAt: string | null;
+    ultraHotReason: string | null;
     temperature: string;
     totalScore: number | null;
     qualificationReason: string | null;
@@ -36,6 +38,9 @@ function agentLine(a: Today['agents'][number]) {
   const parts = [a.found ? `found ${a.found} lead${a.found === 1 ? '' : 's'}` : '', a.sent ? `sent ${a.sent} message${a.sent === 1 ? '' : 's'}` : '', a.replies ? `${a.replies} repl${a.replies === 1 ? 'y' : 'ies'}` : ''].filter(Boolean);
   return parts.length ? parts.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'Nothing yet today';
 }
+
+/** Ultra-hot for 72 hours after the buying message. */
+const isUltra = (at: string | null) => Boolean(at && Date.now() - new Date(at).getTime() < 72 * 3_600_000);
 
 export default function TodayPage() {
   const me = useMe();
@@ -99,7 +104,9 @@ export default function TodayPage() {
                       <div className="flex items-center gap-2">
                         <Link href={`/leads/${l.id}`} className="truncate font-medium hover:underline">{l.company.name}</Link>
                         <Badge tone={l.temperature === 'HOT' ? 'red' : 'amber'}>{label(l.temperature)}{l.totalScore != null ? ` ${l.totalScore}` : ''}</Badge>
+                        {isUltra(l.ultraHotAt) && <Badge tone="red">🔥 Wants to buy</Badge>}
                       </div>
+                      {isUltra(l.ultraHotAt) && l.ultraHotReason && <div className="truncate text-sm text-red-700 dark:text-red-300">“{l.ultraHotReason}” · {ago(l.ultraHotAt!)}</div>}
                       <div className="truncate text-xs text-fg-muted">
                         {[l.company.city, l.campaign?.agent?.name, l.demoLinks[0] ? `opened "${l.demoLinks[0].asset.title}" ${ago(l.demoLinks[0].lastOpenedAt)}` : null, l.qualificationReason].filter(Boolean).join(' · ')}
                       </div>

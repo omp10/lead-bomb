@@ -617,6 +617,10 @@ model Lead {
   scoreHistory   LeadScoreHistory[]
   facts          LeadFact[]
   demoLinks      DemoLink[]
+  /// Set when a prospect message shows they want to buy now (quote, start date, budget); cleared after 72h by readers
+  ultraHotAt      DateTime? @db.Timestamptz
+  /// What they said, in their words
+  ultraHotReason  String?
   /// A/B test: which opener the first email used
   openerVariantId String?
   openerVariant   OpenerVariant? @relation(fields: [openerVariantId], references: [id], onDelete: SetNull)

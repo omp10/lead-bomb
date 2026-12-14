@@ -46,7 +46,7 @@ function instagramClient() {
 }
 
 async function main() {
-  const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL, maxConnections: 10 });
+  const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL, maxConnections: env.CONVERSATION_CONCURRENCY + 10 });
   // BullMQ requires maxRetriesPerRequest: null on worker connections.
   const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const control = new AgentControl(prisma, log);
@@ -105,7 +105,7 @@ async function main() {
     const queueName = name as QueueName;
     const worker = new Worker(queueName, processor!, {
       connection,
-      concurrency: QUEUE_CONCURRENCY[queueName],
+      concurrency: queueName === QUEUES.CONVERSATION_INBOUND ? env.CONVERSATION_CONCURRENCY : QUEUE_CONCURRENCY[queueName],
       autorun: true,
       // Long browser jobs must not be considered stalled.
       lockDuration: queueName === QUEUES.AUDIT ? 300_000 : queueName === QUEUES.RESEARCH ? 180_000 : 60_000,

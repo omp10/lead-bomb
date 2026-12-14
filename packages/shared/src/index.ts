@@ -14,3 +14,4 @@ export * from './sales-agents';
 export * from './demos';
 export * from './learning';
 export * from './enquiries';
+export * from './signals';

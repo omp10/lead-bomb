@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALERTS_DEFAULT, alertsConfigSchema, SIGNALS_DEFAULT, signalsConfigSchema } from './signals';
 import { ENQUIRIES_DEFAULT, enquiriesConfigSchema } from './enquiries';
 import { DEFAULT_MEETINGS_CONFIG, meetingsConfigSchema } from './meetings';
 import { DEFAULT_SCORING_CONFIG, scoringConfigSchema, validateScoringConfig } from './scoring';
@@ -253,11 +254,22 @@ export const SETTINGS = {
     schema: z.object({ provider: z.enum(['meta', 'aisensy']) }),
     default: { provider: 'meta' } as { provider: 'meta' | 'aisensy' },
   },
-  /** Only India is on until an admin switches a country on in Settings → Markets. */
+  /** Buying-signal phrases checked on every prospect message (English, Hinglish, Hindi). */
+  'conversation.signals': {
+    schema: signalsConfigSchema,
+    default: SIGNALS_DEFAULT,
+  },
+  /** Who is told about ultra-hot leads and new enquiries on WhatsApp (in-app alerts always). */
+  'alerts.config': {
+    schema: alertsConfigSchema,
+    default: ALERTS_DEFAULT,
+  },
+  /** Enquiry intake: IndiaMART, enquiry email senders and routing to sales agents. */
   'enquiries.config': {
     schema: enquiriesConfigSchema,
     default: ENQUIRIES_DEFAULT,
   },
+  /** Only India is on until an admin switches a country on in Settings → Markets. */
   'markets.config': {
     schema: marketsConfigSchema,
     default: { markets: { IN: { enabled: true, dailyNewLeads: 100, dailyFirstEmails: 30 } } } as { markets: Record<string, MarketSwitch> },

@@ -1,8 +1,8 @@
 import { type Job, type Processor, type Queue, UnrecoverableError } from 'bullmq';
 import { type AiService, BudgetExceededError } from '@appzeto/ai';
-import type { PrismaClient } from '@appzeto/database';
+import { agentEnabledFor, type PrismaClient } from '@appzeto/database';
 import type { DiscoveryProvider } from '@appzeto/integrations';
-import { JOB_PRIORITY, marketSwitchFor, parseSetting, SETTINGS } from '@appzeto/shared';
+import { isInternational, JOB_PRIORITY, marketSwitchFor, parseSetting, SETTINGS } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { runDiscovery } from '../agents/discovery';
 import { researchCompany } from '../agents/research';
@@ -178,7 +178,7 @@ export function isWithinSchedule(schedule: Schedule, now = new Date()): boolean 
  * (window / runsPerDay) hours. Job ids make double-enqueueing impossible.
  */
 export async function campaignTick(prisma: PrismaClient, discoveryQueue: Queue, log: Logger) {
-  const campaigns = await prisma.campaign.findMany({ where: { status: 'ACTIVE' }, select: { id: true, schedule: true, endsAt: true, startsAt: true, countries: true } });
+  const campaigns = await prisma.campaign.findMany({ where: { status: 'ACTIVE' }, select: { id: true, schedule: true, endsAt: true, startsAt: true, countries: true, agent: { select: { enabledIndia: true, enabledInternational: true } } } });
   // Campaigns whose country is switched off in Settings → Markets do not run (and use no run slots).
   const stored = await prisma.systemSetting.findUnique({ where: { key: 'markets.config' } });
   let markets = SETTINGS['markets.config'].default as { markets: Record<string, { enabled: boolean; dailyNewLeads: number; dailyFirstEmails: number }> };
@@ -192,6 +192,7 @@ export async function campaignTick(prisma: PrismaClient, discoveryQueue: Queue, 
   for (const c of campaigns) {
     if ((c.startsAt && c.startsAt > now) || (c.endsAt && c.endsAt < now)) continue;
     if (!marketSwitchFor(markets, c.countries[0]).enabled) continue;
+    if (!agentEnabledFor(c.agent, isInternational(c.countries[0]))) continue;
     const schedule = (c.schedule ?? {}) as Schedule;
     if (!isWithinSchedule(schedule, now)) continue;
     const runsPerDay = Math.max(1, schedule.runsPerDay ?? 2);

@@ -367,3 +367,20 @@ export function KeyValue({ items }: { items: [ReactNode, ReactNode][] }) {
     </div>
   );
 }
+
+/** On/off switch for settings that take effect at once. */
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={clsx('relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50', on ? 'bg-emerald-500' : 'bg-muted ring-1 ring-line')}
+    >
+      <span className={clsx('inline-block size-5 rounded-full bg-white shadow transition-transform', on ? 'translate-x-5' : 'translate-x-0.5')} />
+    </button>
+  );
+}

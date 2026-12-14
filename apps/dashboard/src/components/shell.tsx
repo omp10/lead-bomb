@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, Bot, BookOpen, Building2, CalendarDays, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
+  Activity, Bell, Bot, BookOpen, Building2, CalendarDays, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
   Menu, Moon, Package, Phone, Settings, ShieldAlert, Sun, Users, Wallet, X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -29,6 +29,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
   {
     title: 'Pipeline',
     items: [
+      { href: '/sales-agents', label: 'Sales agents', icon: <Bot className="size-4" />, perm: 'campaigns:read' },
       { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read' },
       { href: '/international', label: 'International', icon: <Globe2 className="size-4" />, perm: 'leads:read' },
       { href: '/calls', label: 'Call list', icon: <Phone className="size-4" />, perm: 'leads:read' },
@@ -45,7 +46,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
   {
     title: 'Operations',
     items: [
-      { href: '/agents', label: 'Agents', icon: <Bot className="size-4" />, perm: 'agents:read' },
+      { href: '/agents', label: 'Engine status', icon: <Activity className="size-4" />, perm: 'agents:read' },
       { href: '/usage', label: 'Usage & costs', icon: <Wallet className="size-4" />, perm: 'usage:read' },
       { href: '/settings', label: 'Settings', icon: <Settings className="size-4" />, perm: 'settings:manage' },
       { href: '/settings/users', label: 'Users', icon: <Users className="size-4" />, perm: 'users:read' },

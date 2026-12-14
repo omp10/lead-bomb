@@ -1,6 +1,6 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
-import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor } from '@appzeto/shared';
+import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -50,6 +50,7 @@ async function gatherContext(deps: OutreachDeps, leadId: string, agentRunId: str
     include: {
       company: { include: { audits: { where: { status: 'SUCCEEDED' }, orderBy: { createdAt: 'desc' }, take: 1, include: { findings: { where: { basis: 'CONFIRMED' }, orderBy: { severity: 'desc' }, take: 8 } } } } },
       matches: { where: { isPrimary: true }, include: { offering: { include: { caseStudies: { where: { isApproved: true }, take: 2 } } } } },
+      campaign: { select: { agent: true } },
       evidence: { where: { kind: { in: ['BUYING_INTENT', 'JOB_LISTING', 'EXPANSION', 'NEWS', 'SOCIAL_POST'] } }, orderBy: { confidence: 'desc' }, take: 4 },
     },
   });
@@ -74,7 +75,11 @@ async function gatherContext(deps: OutreachDeps, leadId: string, agentRunId: str
     ...(primary?.caseStudies ?? []).map((c) => `Approved case study: ${c.title}: ${c.summary}`),
     primary?.pricingGuidance ? `Approved pricing guidance: ${primary.pricingGuidance}` : '',
   ].filter(Boolean);
-  return { lead, primary, facts, approved, market: marketGuidance(lead.company.country) };
+  // The vertical agent's playbook: angle, pains and tone steer the message; its objection answers are approved material.
+  const agent = lead.campaign?.agent ?? null;
+  const playbook = agent ? playbookBrief(agent, ['pitch', 'questions']) : '';
+  if (agent) approved.push(playbookBrief(agent, ['pitch', 'objections']));
+  return { lead, primary, facts, approved, market: marketGuidance(lead.company.country), playbook };
 }
 
 async function draftWithGuardrails(
@@ -139,17 +144,18 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   }
   if (!contact) return { skipped: 'no reachable email contact (missing, bounced, suppressed or withdrawn)' };
 
-  const { primary, facts, approved, market } = await gatherContext(deps, leadId, agentRunId);
+  const { primary, facts, approved, market, playbook } = await gatherContext(deps, leadId, agentRunId);
   const firstName = contact.fullName?.split(/\s+/)[0] ?? null;
   const input = [
     `Recipient: ${contact.fullName ?? 'unknown name'}${contact.title ? `, ${contact.title}` : ''} at ${lead0.company.name}`,
     `Offering to introduce: ${primary ? primary.name : 'Appzeto custom software and websites'}`,
     market,
+    playbook ? `${playbook}\nOpen with the playbook angle tied to a fact about this business, and end with ONE of the qualifying questions instead of a generic call request when it fits.` : '',
     'Facts about the business:',
     ...facts,
     'Approved Appzeto material (the only claims you may make about Appzeto):',
     ...approved,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
   const approvedText = approved.join('\n');
 
   const { draft, violations, isMock } = await draftWithGuardrails(
@@ -238,18 +244,19 @@ export async function draftFollowUp(deps: OutreachDeps, followUpId: string, agen
 
   const policy = await deps.ai.settings.get('outreach.policy');
   const isFinal = fu.sequenceStep >= policy.maxFollowUps;
-  const { facts, approved, market } = await gatherContext(deps, fu.leadId, agentRunId);
+  const { facts, approved, market, playbook } = await gatherContext(deps, fu.leadId, agentRunId);
   const previous = conv.messages.filter((m) => m.direction === 'OUTBOUND' && m.status !== 'REJECTED').map((m, i) => `Email ${i + 1} we sent:\n${m.body}`);
   const input = [
     `Thread subject: ${conv.subject ?? ''}`,
     `This is follow-up ${fu.sequenceStep} of ${policy.maxFollowUps}${isFinal ? ' (FINAL)' : ''}.`,
     market,
+    playbook ? `${playbook}\nUse a different pain point than earlier emails.` : '',
     ...previous,
     'Facts about the business:',
     ...facts,
     'Approved Appzeto material:',
     ...approved,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
   const { draft, violations, isMock } = await draftWithGuardrails(
     deps,
     'outreach.follow_up',

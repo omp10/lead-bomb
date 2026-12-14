@@ -21,6 +21,7 @@ import { UsageModule } from './usage/usage.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { LeadsModule } from './leads/leads.module';
 import { CallsModule } from './calls/calls.module';
+import { SalesAgentsModule } from './sales-agents/sales-agents.module';
 import { AuditsModule } from './audits/audits.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
@@ -59,6 +60,7 @@ export class AppModule {
         CampaignsModule,
         LeadsModule,
         CallsModule,
+        SalesAgentsModule,
         AuditsModule,
         ScoringModule,
         ConversationsModule,

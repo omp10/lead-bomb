@@ -30,6 +30,7 @@ const campaignSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2_000).nullish(),
   offeringIds: z.array(z.string()).default([]),
+  agentId: z.string().max(40).nullish(),
   industries: z.array(z.string().max(80)).max(30).default([]),
   countries: z.array(z.string().max(60)).max(20).default([]),
   cities: z.array(z.string().max(60)).max(50).default([]),

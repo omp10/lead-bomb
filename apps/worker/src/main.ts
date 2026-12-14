@@ -4,7 +4,7 @@ import { Queue, Worker, type Processor } from 'bullmq';
 import { Redis } from 'ioredis';
 import pino from 'pino';
 import { createAiService } from '@appzeto/ai';
-import { createPrismaClient } from '@appzeto/database';
+import { createPrismaClient, ensureSalesAgents } from '@appzeto/database';
 import { BraveSearchProvider, type DiscoveryProvider, GooglePlacesProvider, MockDiscoveryProvider } from '@appzeto/integrations';
 import { DEFAULT_JOB_OPTIONS, JOB_PRIORITY, loadEnv, QUEUE_CONCURRENCY, QUEUES, type QueueName, workerEnvSchema } from '@appzeto/shared';
 import { SearchGate } from './agents/search-gate';
@@ -48,6 +48,8 @@ async function main() {
   const providers = discoveryProviders();
   const channels = new ChannelProvider(prisma, env);
   const gmail = await channels.gmail().catch(() => null);
+  const addedAgents = await ensureSalesAgents(prisma).catch((err) => { log.warn({ err: String(err) }, 'could not seed sales agents'); return 0; });
+  if (addedAgents) log.info({ addedAgents }, 'default vertical sales agents created');
 
   log.info(
     {

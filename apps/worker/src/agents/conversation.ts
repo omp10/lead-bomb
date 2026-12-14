@@ -1,6 +1,6 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
-import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -343,7 +343,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
       contact: true,
       lead: {
         include: {
-          campaign: { select: { id: true } },
+          campaign: { select: { id: true, agent: true } },
           company: { select: { name: true, industry: true, city: true, country: true, website: true } },
           score: { select: { total: true, temperature: true } },
           matches: { where: { isPrimary: true }, include: { offering: { select: { name: true, summary: true } } } },
@@ -386,7 +386,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     query: `${prospectText.slice(0, 400)} ${lead.matches[0]?.offering.name ?? ''}`.trim(),
   });
   const chunks = knowledge.ok ? (knowledge.output as { title: string; kind: string; content: string }[]) : [];
-  const approvedText = [lead.matches[0] ? `${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '', ...chunks.map((c) => c.content)].join('\n');
+  const approvedText = [lead.matches[0] ? `${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '', ...chunks.map((c) => c.content), lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'objections']) : ''].join('\n');
 
   const open = await openProposal(prisma, conversationId);
   const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
@@ -395,6 +395,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     upcoming ? `Already booked: a call on ${upcoming.startsAt.toISOString()} (${upcoming.prospectTimezone ?? ''}).` : '',
     `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city}${isInternational(lead.company.country) ? `, ${lead.company.country}` : ''})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
     marketGuidance(lead.company.country),
+    lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'questions', 'objections']) : '',
     lead.matches[0] ? `Offering discussed: ${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '',
     lead.facts.length ? `Known facts:\n${lead.facts.map((f) => `- ${f.key}: ${f.value}`).join('\n')}` : '',
     fresh.summary ? `Earlier conversation (summary):\n${fresh.summary}` : '',

@@ -10,3 +10,4 @@ export * from './qualification';
 export * from './outreach';
 export * from './meetings';
 export * from './markets';
+export * from './sales-agents';

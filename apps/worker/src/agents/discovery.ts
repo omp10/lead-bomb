@@ -1,7 +1,8 @@
 import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from '@appzeto/integrations';
-import { companyDedupeKey, countrySpellings, HOME_COUNTRY, isNonCompanyDomain, marketSwitchFor, registrableDomain } from '@appzeto/shared';
+import { agentEnabledFor } from '@appzeto/database';
+import { companyDedupeKey, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -44,7 +45,13 @@ For each numbered result decide:
 Never invent facts not in the result.`;
 
 /** Template queries for mock AI: every industry × place combination of the allowed kinds, skipping recent ones. */
-export function mockQueries(campaign: { industries: string[]; cities: string[]; countries: string[] }, offerings: string[], n: number, kinds: Set<string> = new Set(['places', 'web', 'news']), recent: string[] = []) {
+export function mockQueries(campaign: { industries: string[]; cities: string[]; countries: string[] }, offerings: string[], n: number, kinds: Set<string> = new Set(['places', 'web', 'news']), recent: string[] = [], playbook: string[] = []) {
+  const seenFirst = new Set(recent.map((q) => q.toLowerCase()));
+  // A vertical agent's own search templates come first: they are what its playbook was written for.
+  if (playbook.length && kinds.has('places')) {
+    const own = playbook.filter((q) => !seenFirst.has(q.toLowerCase()));
+    if (own.length >= n) return { queries: own.slice(0, n).map((query) => ({ query, kind: 'places' as const, rationale: `[MOCK playbook template] ${offerings[0] ?? ''}`.slice(0, 200) })) };
+  }
   const places = campaign.cities.length ? campaign.cities : campaign.countries.length ? campaign.countries : [''];
   const industries = campaign.industries.length ? campaign.industries : ['business'];
   const templates = [
@@ -108,8 +115,12 @@ export interface DiscoveryDeps {
  */
 export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agentRunId: string) {
   const { prisma, ai, log } = deps;
-  const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { offerings: { include: { offering: true } } } });
+  const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { offerings: { include: { offering: true } }, agent: true } });
   if (campaign.status !== 'ACTIVE') return { skipped: `campaign is ${campaign.status}` };
+  const agent = campaign.agent;
+  if (!agentEnabledFor(agent, isInternational(campaign.countries[0]))) return { skipped: `${agent!.name} is switched off for this desk (Agents)` };
+  const industries = campaign.industries.length ? campaign.industries : (agent?.industries ?? []);
+  const templates = agent ? playbookQueries(agent.searchQueries, (campaign.cities.length ? campaign.cities : [null]).map((city) => ({ city, country: campaign.countries[0] ?? null }))) : [];
 
   const startOfDay = new Date(new Date().setUTCHours(0, 0, 0, 0));
   const createdToday = await prisma.lead.count({ where: { campaignId, createdAt: { gte: startOfDay } } });
@@ -155,16 +166,17 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     instructions: QUERY_INSTRUCTIONS,
     input: [
       `Offerings to sell:\n${offerings.join('\n') || 'any Appzeto offering'}`,
-      `Industries: ${campaign.industries.join(', ') || 'any'}`,
+      agent ? `${playbookBrief(agent, ['target', 'signals'])}\nExample searches from the playbook (reuse or vary them): ${templates.slice(0, 12).join('; ')}` : '',
+      `Industries: ${industries.join(', ') || 'any'}`,
       `Countries: ${campaign.countries.join(', ') || 'any'}; Cities: ${campaign.cities.join(', ') || 'any'}`,
       `Allowed query kinds: ${[...kinds].join(', ')}`,
       `Write ${cfg.queriesPerRun} queries. Recent queries to avoid:\n${recentQueries.slice(0, 20).join('\n') || '(none)'}`,
-    ].join('\n\n'),
+    ].filter(Boolean).join('\n\n'),
     schema: queriesSchema,
     schemaName: 'discovery_queries',
     maxOutputTokens: 800,
     context: { agentRunId, campaignId },
-    mock: () => mockQueries(campaign, offerings, cfg.queriesPerRun, kinds, recentQueries),
+    mock: () => mockQueries({ ...campaign, industries }, offerings, cfg.queriesPerRun, kinds, recentQueries, templates),
   });
   const queries = planned.data.queries.filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
 
@@ -222,7 +234,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     const res = await ai.structured({
       route: 'background',
       operation: 'discovery.classify',
-      instructions: CLASSIFY_INSTRUCTIONS,
+      instructions: agent ? `${CLASSIFY_INSTRUCTIONS}\nJudge fit against this playbook; a business matching "Not a fit" is isProspect=false.\n${playbookBrief(agent, ['target', 'signals'])}` : CLASSIFY_INSTRUCTIONS,
       input: batch
         .map((c, i) =>
           wrapUntrusted(`[${i}] ${c.r.title}\n${c.r.snippet}\nURL: ${c.r.url ?? ''}\nWebsite: ${c.r.website ?? ''}`, { source: c.r.source, maxChars: 1_200 }),

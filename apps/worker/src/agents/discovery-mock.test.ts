@@ -15,4 +15,11 @@ describe('mock discovery queries', () => {
     const all = ['restaurant in Dubai', 'restaurant in Sharjah', 'salon in Dubai', 'salon in Sharjah'];
     expect(mockQueries(campaign, [], 1, new Set(['places']), all).queries[0]!.query).toBe('restaurant in Dubai');
   });
+
+  it('puts the sales agent playbook templates first', () => {
+    const templates = ['cloud kitchen Dubai', 'bakery Dubai'];
+    expect(mockQueries(campaign, [], 2, new Set(['places']), [], templates).queries.map((q) => q.query)).toEqual(templates);
+    // Already used templates fall back to industry x city combinations.
+    expect(mockQueries(campaign, [], 1, new Set(['places']), templates, templates).queries[0]!.query).toBe('restaurant in Dubai');
+  });
 });

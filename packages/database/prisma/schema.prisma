@@ -483,6 +483,9 @@ model Campaign {
   createdAt              DateTime       @default(now()) @db.Timestamptz
   updatedAt              DateTime       @updatedAt @db.Timestamptz
 
+  /// Vertical sales agent whose playbook drives this campaign (null = generic)
+  agentId                String?
+  agent      SalesAgent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
   createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
   offerings  CampaignOffering[]
   leads      Lead[]
@@ -490,6 +493,7 @@ model Campaign {
   usageLogs  UsageLog[]
 
   @@index([status])
+  @@index([agentId])
 }
 
 model CampaignOffering {
@@ -1165,4 +1169,41 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+}
+
+/// A vertical sales agent (food, quick commerce, ...): its playbook steers discovery,
+/// scoring, outreach and conversations for every campaign attached to it.
+model SalesAgent {
+  id                   String   @id @default(cuid())
+  key                  String   @unique
+  name                 String
+  description          String
+  /// Desk switches: India (home market) and International
+  enabledIndia         Boolean  @default(true)
+  enabledInternational Boolean  @default(false)
+  /// Who this agent sells to, in plain words (fed to every prompt)
+  targetProfile        String
+  /// Google Places categories / business types to search
+  industries           String[]
+  /// Search templates; {city} and {country} are filled per campaign
+  searchQueries        String[]
+  /// Evidence that a business needs us now
+  buyingSignals        String[]
+  /// Reasons to drop a business
+  disqualifiers        String[]
+  /// The problem the first message opens with
+  openingAngle         String
+  painPoints           String[]
+  /// Questions the agent works into the conversation to qualify
+  qualifyingQuestions  String[]
+  /// Objection and approved answer, one per entry ("Too expensive => ...")
+  objections           String[]
+  tone                 String?
+  /// Offering slugs this agent sells, first = main
+  offeringSlugs        String[]
+  sortOrder            Int      @default(0)
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  updatedAt            DateTime @updatedAt @db.Timestamptz
+
+  campaigns Campaign[]
 }

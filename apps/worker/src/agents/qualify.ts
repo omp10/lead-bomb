@@ -7,6 +7,7 @@ import {
   SIGNAL_LEVELS,
   type Signals,
   type StoredSignals,
+  playbookBrief,
 } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -63,6 +64,11 @@ async function candidateOfferings(deps: QualifyDeps, lead: LeadForQualify, max: 
     prior.set(id, p);
   };
   for (const co of lead.campaign?.offerings ?? []) bump(co.offeringId, 3, 'campaign offering');
+  // The vertical agent's own products: its main one strongest.
+  (lead.campaign?.agent?.offeringSlugs ?? []).forEach((slug, i) => {
+    const o = offerings.find((x) => x.slug === slug);
+    if (o) bump(o.id, i === 0 ? 3 : 1.5, 'agent offering');
+  });
   const audit = lead.company.audits[0];
   for (const f of audit?.findings ?? []) if (f.offeringId) bump(f.offeringId, f.severity === 'HIGH' || f.severity === 'CRITICAL' ? 1 : 0.5, 'audit finding');
 
@@ -95,7 +101,7 @@ function loadLead(prisma: PrismaClient, leadId: string) {
     where: { id: leadId },
     include: {
       evidence: { orderBy: [{ confidence: 'desc' }, { observedAt: 'desc' }], take: 25 },
-      campaign: { include: { offerings: true } },
+      campaign: { include: { offerings: true, agent: true } },
       company: {
         include: {
           contacts: { take: 10 },
@@ -150,7 +156,7 @@ function mockQualification(lead: LeadForQualify, pack: PackItem[], candidates: A
   return {
     offerings: candidates.map((c) => {
       const why = c.prior.why;
-      const fit = why.includes('industry match') && why.includes('campaign offering') ? 'high' : why.includes('campaign offering') || why.includes('industry match') ? 'medium' : 'low';
+      const fit = why.includes('industry match') && (why.includes('campaign offering') || why.includes('agent offering')) ? 'high' : (why.includes('campaign offering') || why.includes('agent offering')) || why.includes('industry match') ? 'medium' : 'low';
       return { slug: c.slug, fit, confidence: 0.5, rationale: `[MOCK] ${why.join(', ')}`, evidenceRefs: [] };
     }),
     signals: {
@@ -182,10 +188,11 @@ export async function qualifyLead(deps: QualifyDeps, leadId: string, agentRunId:
 
   const input = [
     `Business: ${lead.company.name}${lead.company.industry ? ` (${lead.company.industry})` : ''}${lead.company.city ? `, ${lead.company.city}` : ''}${lead.company.country ? `, ${lead.company.country}` : ''}`,
+    lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['target', 'signals']) : '',
     `Candidate offerings:\n${candidates.map((c) => `- ${c.slug}: ${c.name} — ${c.summary.slice(0, 200)} Ideal customers: ${c.idealCustomerHints.slice(0, 4).join('; ')}`).join('\n') || '(none)'}`,
     'Evidence pack:',
     ...pack.map((p) => wrapUntrusted(`${p.ref}: ${p.text}`, { source: p.ref, maxChars: 800 })),
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 
   const res = await ai.structured({
     route: 'background',

@@ -1,6 +1,6 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
-import { checkGuardrails, type GuardrailViolation } from '@appzeto/shared';
+import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -63,7 +63,7 @@ async function gatherContext(deps: OutreachDeps, leadId: string, agentRunId: str
     : [];
   const profile = (lead.company.profile ?? {}) as { summary?: string; isMock?: boolean };
   const facts = [
-    `Company: ${lead.company.name}${lead.company.city ? `, ${lead.company.city}` : ''}${lead.company.industry ? ` (${lead.company.industry})` : ''}`,
+    `Company: ${lead.company.name}${lead.company.city ? `, ${lead.company.city}` : ''}${isInternational(lead.company.country) ? `, ${lead.company.country}` : ''}${lead.company.industry ? ` (${lead.company.industry})` : ''}`,
     profile.summary && !profile.isMock ? `Research summary: ${profile.summary}` : '',
     ...lead.evidence.map((e) => wrapUntrusted(`${e.title}: ${e.snippet}`, { source: e.sourceUrl ?? 'evidence', maxChars: 500 })),
     ...(lead.company.audits[0]?.findings ?? []).slice(0, 4).map((f) => `Measured on their website: ${f.title} (${f.evidence.slice(0, 200)})`),
@@ -74,7 +74,7 @@ async function gatherContext(deps: OutreachDeps, leadId: string, agentRunId: str
     ...(primary?.caseStudies ?? []).map((c) => `Approved case study: ${c.title}: ${c.summary}`),
     primary?.pricingGuidance ? `Approved pricing guidance: ${primary.pricingGuidance}` : '',
   ].filter(Boolean);
-  return { lead, primary, facts, approved };
+  return { lead, primary, facts, approved, market: marketGuidance(lead.company.country) };
 }
 
 async function draftWithGuardrails(
@@ -136,11 +136,12 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   }
   if (!contact) return { skipped: 'no reachable email contact (missing, bounced, suppressed or withdrawn)' };
 
-  const { primary, facts, approved } = await gatherContext(deps, leadId, agentRunId);
+  const { primary, facts, approved, market } = await gatherContext(deps, leadId, agentRunId);
   const firstName = contact.fullName?.split(/\s+/)[0] ?? null;
   const input = [
     `Recipient: ${contact.fullName ?? 'unknown name'}${contact.title ? `, ${contact.title}` : ''} at ${lead0.company.name}`,
     `Offering to introduce: ${primary ? primary.name : 'Appzeto custom software and websites'}`,
+    market,
     'Facts about the business:',
     ...facts,
     'Approved Appzeto material (the only claims you may make about Appzeto):',
@@ -234,11 +235,12 @@ export async function draftFollowUp(deps: OutreachDeps, followUpId: string, agen
 
   const policy = await deps.ai.settings.get('outreach.policy');
   const isFinal = fu.sequenceStep >= policy.maxFollowUps;
-  const { facts, approved } = await gatherContext(deps, fu.leadId, agentRunId);
+  const { facts, approved, market } = await gatherContext(deps, fu.leadId, agentRunId);
   const previous = conv.messages.filter((m) => m.direction === 'OUTBOUND' && m.status !== 'REJECTED').map((m, i) => `Email ${i + 1} we sent:\n${m.body}`);
   const input = [
     `Thread subject: ${conv.subject ?? ''}`,
     `This is follow-up ${fu.sequenceStep} of ${policy.maxFollowUps}${isFinal ? ' (FINAL)' : ''}.`,
+    market,
     ...previous,
     'Facts about the business:',
     ...facts,

@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
-import { inSendWindow, inWhatsAppServiceWindow, nextSendWindowStart, PRE_CONTACT_STAGES, type WorkerEnv } from '@appzeto/shared';
+import { inSendWindow, inWhatsAppServiceWindow, isFreeMailbox, marketFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
 import type { ChannelProvider } from './channels';
@@ -42,7 +42,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   const { prisma } = deps;
   const msg = await prisma.message.findUnique({
     where: { id: messageId },
-    include: { conversation: { include: { contact: true, lead: { include: { company: { select: { domain: true, name: true } }, campaign: true } } } } },
+    include: { conversation: { include: { contact: true, lead: { include: { company: { select: { domain: true, name: true, country: true } }, campaign: true } } } } },
   });
   if (!msg) return { skipped: 'message deleted' };
   if (msg.status !== 'QUEUED') return { skipped: `message is ${msg.status}` };
@@ -94,11 +94,15 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   // ── Pacing (unsolicited messages only; replies to the prospect go out immediately) ──
   const unsolicited = meta.kind === 'first_outreach' || meta.kind === 'follow_up';
   if (unsolicited) {
-    if (!inSendWindow(policy.sendWindow)) throw new DeferError(nextSendWindowStart(policy.sendWindow), 'Outside the send window');
+    // Abroad, cold email goes out in the prospect's own business hours and work week.
+    const market = marketFor(lead.company.country);
+    const sendWin = sendWindowFor(policy.sendWindow, lead.company.country, contact.timezone);
+    if (!isWhatsApp && market?.businessEmailOnly && isFreeMailbox(contact.email)) return reject(`${market.name}: cold email only to business addresses, not a personal mailbox`);
+    if (!inSendWindow(sendWin)) throw new DeferError(nextSendWindowStart(sendWin), market && market.code !== 'IN' ? `Outside ${market.name} business hours` : 'Outside the send window');
     const sentToday = await prisma.message.count({ where: { direction: 'OUTBOUND', status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: startOfUtcDay() }, conversation: { channel: 'EMAIL' }, authorType: 'AI' } });
     if (!isWhatsApp && sentToday >= policy.maxEmailsPerDay) {
       const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);
-      throw new DeferError(nextSendWindowStart(policy.sendWindow, tomorrow), `Daily email limit (${policy.maxEmailsPerDay}) reached`);
+      throw new DeferError(nextSendWindowStart(sendWin, tomorrow), `Daily email limit (${policy.maxEmailsPerDay}) reached`);
     }
     if (meta.kind === 'first_outreach' && lead.campaign) {
       const campaignToday = await prisma.message.count({
@@ -106,7 +110,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
       });
       if (campaignToday >= lead.campaign.dailyOutreachLimit) {
         const tomorrow = new Date(startOfUtcDay().getTime() + 86_400_000);
-        throw new DeferError(nextSendWindowStart(policy.sendWindow, tomorrow), `Campaign daily outreach limit (${lead.campaign.dailyOutreachLimit}) reached`);
+        throw new DeferError(nextSendWindowStart(sendWin, tomorrow), `Campaign daily outreach limit (${lead.campaign.dailyOutreachLimit}) reached`);
       }
     }
   }

@@ -1,3 +1,4 @@
+import { marketCode } from '@appzeto/shared';
 export type DiscoverySourceId = 'BRAVE_SEARCH' | 'GOOGLE_PLACES' | 'HUNTER' | 'CSV_IMPORT' | 'MANUAL';
 
 export interface DiscoveryQuery {
@@ -77,5 +78,5 @@ export function countryCode(country?: string | null): string | undefined {
   if (!country) return undefined;
   const c = country.trim();
   if (/^[A-Za-z]{2}$/.test(c)) return c.toUpperCase();
-  return COUNTRY_CODES[c.toLowerCase()];
+  return COUNTRY_CODES[c.toLowerCase()] ?? marketCode(c);
 }

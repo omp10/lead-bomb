@@ -43,21 +43,21 @@ For each numbered result decide:
 - signal: one short sentence quoting or paraphrasing the evidence. reason: why.
 Never invent facts not in the result.`;
 
-function mockQueries(campaign: { industries: string[]; cities: string[]; countries: string[] }, offerings: string[], n: number) {
-  const places = campaign.cities.length ? campaign.cities : campaign.countries;
+/** Template queries for mock AI: every industry × place combination of the allowed kinds, skipping recent ones. */
+export function mockQueries(campaign: { industries: string[]; cities: string[]; countries: string[] }, offerings: string[], n: number, kinds: Set<string> = new Set(['places', 'web', 'news']), recent: string[] = []) {
+  const places = campaign.cities.length ? campaign.cities : campaign.countries.length ? campaign.countries : [''];
   const industries = campaign.industries.length ? campaign.industries : ['business'];
   const templates = [
+    (i: string, p: string) => ({ query: `${i} in ${p}`.trim(), kind: 'places' as const }),
     (i: string, p: string) => ({ query: `${i} ${p} launching app`, kind: 'web' as const }),
-    (i: string, p: string) => ({ query: `${i} in ${p}`, kind: 'places' as const }),
     (i: string, p: string) => ({ query: `${i} ${p} hiring app developer`, kind: 'web' as const }),
     (i: string, p: string) => ({ query: `${i} expansion ${p} news`, kind: 'news' as const }),
-  ];
-  const out: z.infer<typeof queriesSchema>['queries'] = [];
-  for (let i = 0; out.length < n && i < n * 4; i++) {
-    const t = templates[i % templates.length]!;
-    out.push({ ...t(industries[i % industries.length]!, places[i % places.length] ?? ''), rationale: `[MOCK template] ${offerings[0] ?? ''}` });
-  }
-  return { queries: out };
+  ].filter((t) => kinds.has(t('', '').kind));
+  const all = templates.flatMap((t) => industries.flatMap((i) => places.map((p) => t(i, p))));
+  const seen = new Set(recent.map((q) => q.toLowerCase()));
+  const fresh = all.filter((q) => !seen.has(q.query.toLowerCase()));
+  const pick = (fresh.length ? fresh : all).slice(0, n);
+  return { queries: pick.map((q) => ({ ...q, rationale: `[MOCK template] ${offerings[0] ?? ''}`.slice(0, 200) })) };
 }
 
 function mockClassify(results: DiscoveryResult[]): z.infer<typeof classificationSchema> {
@@ -149,7 +149,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     schemaName: 'discovery_queries',
     maxOutputTokens: 800,
     context: { agentRunId, campaignId },
-    mock: () => mockQueries(campaign, offerings, cfg.queriesPerRun),
+    mock: () => mockQueries(campaign, offerings, cfg.queriesPerRun, kinds, recentQueries),
   });
   const queries = planned.data.queries.filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
 

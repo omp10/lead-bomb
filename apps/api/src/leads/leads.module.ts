@@ -16,8 +16,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { parse as parseCsv } from 'csv-parse/sync';
-import { type Prisma, upsertCompanyAndLead, upsertContact } from '@appzeto/database';
-import { assertSafeUrl, JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
+import { Prisma, upsertCompanyAndLead, upsertContact } from '@appzeto/database';
+import { assertSafeUrl, countrySpellings, FUNNEL_STAGES, HOME_COUNTRY, isInternational, JOB_PRIORITY, MARKETS, marketCode, marketFor, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -34,6 +34,10 @@ const listSchema = z.object({
   temperature: z.enum(TEMPS).optional(),
   assignedToId: z.string().optional(),
   q: z.string().max(200).optional(),
+  /** ISO country code (AE, GB, ...). */
+  country: z.string().regex(/^[A-Za-z]{2}$/).optional(),
+  /** international = every lead outside India. */
+  market: z.enum(['international', 'home']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   sort: z.enum(['newest', 'score']).default('newest'),
@@ -108,6 +112,7 @@ export class LeadsService {
       stage: q.stage,
       temperature: q.temperature,
       ...(q.assignedToId ? { assignedToId: q.assignedToId } : {}),
+      ...this.countryWhere(q),
       ...(q.q
         ? { OR: [{ company: { name: { contains: q.q, mode: 'insensitive' } } }, { company: { domain: { contains: q.q.toLowerCase() } } }] }
         : {}),
@@ -129,7 +134,54 @@ export class LeadsService {
         },
       }),
     ]);
-    return { total, page: q.page, pageSize: q.pageSize, items };
+    // Flag and local time zone for leads abroad, so lists can mark them.
+    const withMarket = items.map((l) => {
+      const m = isInternational(l.company.country) ? marketFor(l.company.country) : null;
+      return { ...l, market: m ? { code: m.code, name: m.name, flag: m.flag, timezone: m.timezone } : null };
+    });
+    return { total, page: q.page, pageSize: q.pageSize, items: withMarket };
+  }
+
+/** Country / market filter on the lead's company. Several conditions combine with AND. */
+  private countryWhere(q: { country?: string; market?: 'international' | 'home' }): Prisma.LeadWhereInput {
+    const home = countrySpellings(HOME_COUNTRY);
+    const and: Prisma.LeadWhereInput[] = [];
+    if (q.country) and.push({ company: { country: { in: countrySpellings(q.country) } } });
+    if (q.market === 'international') and.push({ company: { country: { not: null, notIn: home } } });
+    if (q.market === 'home') and.push({ company: { OR: [{ country: null }, { country: { in: home } }] } });
+    return and.length ? { AND: and } : {};
+  }
+
+  /** Leads outside India by country, with funnel counts, plus the campaigns that target abroad. */
+  async international(user: AuthUser) {
+    const scoped = !user.permissions.includes(PERMISSIONS.LEADS_READ_ALL);
+    const rows = await this.prisma.db.$queryRaw<{ country: string; stage: string; n: number }[]>(Prisma.sql`
+      SELECT c."country" AS country, l."stage"::text AS stage, count(*)::int AS n
+      FROM "Lead" l JOIN "Company" c ON c."id" = l."companyId"
+      WHERE c."country" IS NOT NULL ${scoped ? Prisma.sql`AND l."assignedToId" = ${user.id}` : Prisma.empty}
+      GROUP BY 1, 2`);
+    type Row = { code: string; name: string; flag: string; region: string; currency: string; total: number } & Record<keyof typeof FUNNEL_STAGES, number>;
+    const byCode = new Map<string, Row>();
+    for (const r of rows) {
+      if (!isInternational(r.country) && marketCode(r.country)) continue;
+      const code = marketCode(r.country) ?? r.country;
+      if (code === HOME_COUNTRY) continue;
+      const m = MARKETS[code];
+      const row = byCode.get(code) ?? { code, name: m?.name ?? r.country, flag: m?.flag ?? '🌐', region: m?.region ?? 'Other', currency: m?.currency ?? 'USD', total: 0, qualified: 0, contacted: 0, replied: 0, meetings: 0, won: 0 };
+      row.total += r.n;
+      for (const [bucket, stages] of Object.entries(FUNNEL_STAGES) as [keyof typeof FUNNEL_STAGES, readonly string[]][]) if (stages.includes(r.stage)) row[bucket] += r.n;
+      byCode.set(code, row);
+    }
+    const countries = [...byCode.values()].sort((a, b) => b.total - a.total);
+    const campaigns = (
+      await this.prisma.db.campaign.findMany({
+        where: { status: { not: 'ARCHIVED' } },
+        select: { id: true, name: true, status: true, countries: true, cities: true, _count: { select: { leads: true } } },
+        orderBy: { createdAt: 'desc' },
+      })
+    ).filter((c) => c.countries.some((x) => isInternational(x)));
+    const totals = countries.reduce((t, c) => ({ total: t.total + c.total, qualified: t.qualified + c.qualified, contacted: t.contacted + c.contacted, replied: t.replied + c.replied, meetings: t.meetings + c.meetings, won: t.won + c.won }), { total: 0, qualified: 0, contacted: 0, replied: 0, meetings: 0, won: 0 });
+    return { totals, countries, campaigns };
   }
 
   async get(id: string, user: AuthUser) {
@@ -251,6 +303,12 @@ export class LeadsController {
   @RequirePermissions(PERMISSIONS.LEADS_READ)
   list(@Query(new ZodPipe(listSchema)) q: z.infer<typeof listSchema>, @CurrentUser() user: AuthUser) {
     return this.leads.list(q, user);
+  }
+
+  @Get('international')
+  @RequirePermissions(PERMISSIONS.LEADS_READ)
+  international(@CurrentUser() user: AuthUser) {
+    return this.leads.international(user);
   }
 
   @Get(':id')

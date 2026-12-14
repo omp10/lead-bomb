@@ -1,6 +1,6 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
-import { checkGuardrails, classifyAutomated, detectOptOut, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -344,7 +344,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
       lead: {
         include: {
           campaign: { select: { id: true } },
-          company: { select: { name: true, industry: true, city: true, website: true } },
+          company: { select: { name: true, industry: true, city: true, country: true, website: true } },
           score: { select: { total: true, temperature: true } },
           matches: { where: { isPrimary: true }, include: { offering: { select: { name: true, summary: true } } } },
           facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 15 },
@@ -393,7 +393,8 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const input = [
     open ? `Slots we offered (numbered):\n${open.slots.map((sl, i) => `${i + 1}) ${sl.start.toISOString()} – ${sl.end.toISOString()} (shown to them in ${open.proposal.timezone})`).join('\n')}` : 'No meeting slots are currently on offer.',
     upcoming ? `Already booked: a call on ${upcoming.startsAt.toISOString()} (${upcoming.prospectTimezone ?? ''}).` : '',
-    `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
+    `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city}${isInternational(lead.company.country) ? `, ${lead.company.country}` : ''})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
+    marketGuidance(lead.company.country),
     lead.matches[0] ? `Offering discussed: ${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '',
     lead.facts.length ? `Known facts:\n${lead.facts.map((f) => `- ${f.key}: ${f.value}`).join('\n')}` : '',
     fresh.summary ? `Earlier conversation (summary):\n${fresh.summary}` : '',

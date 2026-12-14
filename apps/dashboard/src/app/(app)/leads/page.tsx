@@ -20,12 +20,14 @@ interface LeadRow {
   discoveredAt: string;
   qualificationReason: string | null;
   aiPaused: boolean;
-  company: { id: string; name: string; domain: string | null; website: string | null; industry: string | null; city: string | null };
+  company: { id: string; name: string; domain: string | null; website: string | null; industry: string | null; city: string | null; country: string | null };
+  market: { code: string; name: string; flag: string } | null;
   campaign: { id: string; name: string } | null;
   assignedTo: { id: string; name: string } | null;
   _count: { evidence: number; conversations: number };
 }
 interface Campaign { id: string; name: string }
+interface MarketSummary { countries: { code: string; name: string; flag: string; total: number }[] }
 
 function useCampaigns(enabled: boolean) {
   return useQuery({ queryKey: ['campaigns'], queryFn: () => api.get<Campaign[]>('campaigns'), enabled });
@@ -179,11 +181,21 @@ function LeadsInner() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const filters = { q: sp.get('q') ?? '', stage: sp.get('stage') ?? '', temperature: sp.get('temperature') ?? '', campaignId: sp.get('campaignId') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page') ?? 1) };
+  const filters = { q: sp.get('q') ?? '', stage: sp.get('stage') ?? '', temperature: sp.get('temperature') ?? '', campaignId: sp.get('campaignId') ?? '', market: sp.get('market') ?? '', country: sp.get('country') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page') ?? 1) };
   const [search, setSearch] = useState(filters.q);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const campaigns = useCampaigns(can('campaigns:read'));
+  const markets = useQuery({ queryKey: ['leads', 'international'], queryFn: () => api.get<MarketSummary>('leads/international') });
+  // One select for both filters: "" all, "home" India, "international" abroad, or a country code.
+  const marketValue = filters.country || filters.market;
+  const marketOptions = [
+    { value: '', label: 'All markets' },
+    { value: 'home', label: '🇮🇳 India' },
+    { value: 'international', label: '🌐 International (all)' },
+    ...(markets.data?.countries ?? []).filter((c) => /^[A-Z]{2}$/.test(c.code)).map((c) => ({ value: c.code, label: `${c.flag} ${c.name} (${c.total})` })),
+    ...(filters.country && !markets.data?.countries.some((c) => c.code === filters.country) ? [{ value: filters.country, label: filters.country }] : []),
+  ];
 
   const update = (patch: Partial<typeof filters>) => {
     const next = { ...filters, page: 1, ...patch };
@@ -214,11 +226,12 @@ function LeadsInner() {
           </>
         )}
       />
-      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <Input placeholder="Search company or domain…" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:col-span-2 lg:col-span-4" aria-label="Search" />
+      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <Input placeholder="Search company or domain…" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:col-span-2 lg:col-span-5" aria-label="Search" />
         <Select aria-label="Stage" value={filters.stage} onChange={(e) => update({ stage: e.target.value })} options={[{ value: '', label: 'All stages' }, ...STAGES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Temperature" value={filters.temperature} onChange={(e) => update({ temperature: e.target.value })} options={[{ value: '', label: 'Any temperature' }, ...TEMPERATURES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Sort" value={filters.sort} onChange={(e) => update({ sort: e.target.value })} options={[{ value: 'newest', label: 'Newest first' }, { value: 'score', label: 'Highest score' }]} />
+        <Select aria-label="Market" value={marketValue} onChange={(e) => { const v = e.target.value; update(v === 'home' || v === 'international' || !v ? { market: v, country: '' } : { country: v, market: '' }); }} options={marketOptions} />
         {campaigns.data && campaigns.data.length > 0 && (
           <Select aria-label="Campaign" value={filters.campaignId} onChange={(e) => update({ campaignId: e.target.value })} options={[{ value: '', label: 'All campaigns' }, ...campaigns.data.map((c) => ({ value: c.id, label: c.name }))]} />
         )}
@@ -239,8 +252,8 @@ function LeadsInner() {
               {q.data.items.map((l) => (
                 <tr key={l.id} className="cursor-pointer" onClick={() => router.push(`/leads/${l.id}`)}>
                   <td>
-                    <Link href={`/leads/${l.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{l.company.name}</Link>
-                    <div className="text-xs text-fg-muted">{[l.company.domain, l.company.city, l.company.industry].filter(Boolean).join(' · ') || '—'}</div>
+                    <Link href={`/leads/${l.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{l.market && <span className="mr-1.5" title={l.market.name}>{l.market.flag}</span>}{l.company.name}</Link>
+                    <div className="text-xs text-fg-muted">{[l.company.domain, l.company.city, l.market?.name, l.company.industry].filter(Boolean).join(' · ') || '—'}</div>
                   </td>
                   <td>
                     <div className="flex flex-wrap gap-1">

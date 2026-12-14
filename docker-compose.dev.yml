@@ -1,9 +1,12 @@
 # Local development: only the stateful services. Run the apps with `pnpm dev`.
+# Memory is capped so they stay small on an 8 GB laptop (see also ~/.wslconfig in README).
 name: appzeto-ai-dev
 
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    mem_limit: 768m
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
     environment:
       POSTGRES_USER: appzeto
       POSTGRES_PASSWORD: appzeto_dev_password
@@ -20,6 +23,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    mem_limit: 256m
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
       - "6379:6379"

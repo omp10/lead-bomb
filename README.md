@@ -39,6 +39,21 @@ Check it is running: `http://localhost:4000/health/ready` should return `{"statu
 
 The dashboard reaches the API server-side at `API_INTERNAL_URL` (default `http://localhost:4000`); the browser only talks to the dashboard. Set it in `apps/dashboard/.env.local` if the API runs elsewhere.
 
+### On an 8 GB Windows laptop
+
+Docker Desktop's Linux VM may otherwise take half the RAM and every CPU thread, which freezes the PC.
+
+- Cap it in `%USERPROFILE%\.wslconfig` (then restart Docker Desktop):
+  ```ini
+  [wsl2]
+  memory=3GB
+  processors=4
+  swap=2GB
+  ```
+- In Docker Desktop: Settings → Resources → turn on **Resource Saver**; Settings → General → turn off **Start Docker Desktop when you sign in**.
+- Run one heavy thing at a time: don't build Docker images while `pnpm dev` and audits are running. Building the production images is best left to CI or the server.
+- Set `BROWSER_MAX_CONCURRENCY=1` in `.env` so audits open one Chrome page at a time.
+
 ## Layout
 
 ```

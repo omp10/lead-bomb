@@ -1,0 +1,162 @@
+# Production stack for one VPS. See docs/deploy.md.
+#
+#   docker compose build
+#   docker compose run --rm migrate          # apply database migrations
+#   docker compose run --rm migrate pnpm db:seed   # first deploy only
+#   docker compose up -d
+#
+# Only Nginx publishes ports (80, 443). Postgres, Redis, the API, worker and dashboard are
+# reachable only on the internal network.
+
+name: appzeto-ai
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://appzeto:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/appzeto?schema=public
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379
+  STORAGE_DIR: /data/storage
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: appzeto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: appzeto
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appzeto -d appzeto"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256mb
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction: BullMQ must never lose jobs to memory pressure.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: tools
+    image: appzeto-ai/tools:${APP_VERSION:-latest}
+    profiles: ["tools"]
+    env_file: .env
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: api
+    image: appzeto-ai/api:${APP_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment: *app-env
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *logging
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: worker
+    image: appzeto-ai/worker:${APP_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app-env
+      BROWSER_CHANNEL: ""
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Chromium needs shared memory; the worker also passes --disable-dev-shm-usage.
+    shm_size: 1gb
+    init: true
+    stop_grace_period: 60s
+    logging: *logging
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: dashboard
+    image: appzeto-ai/dashboard:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:4000
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *logging
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./infrastructure/nginx/templates:/etc/nginx/templates:ro
+      - ./infrastructure/nginx/snippets:/etc/nginx/snippets:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    depends_on:
+      - dashboard
+      - api
+    logging: *logging
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["tools"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:
+  letsencrypt:
+  certbot-www:

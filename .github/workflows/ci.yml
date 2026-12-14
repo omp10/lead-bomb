@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Only for `prisma generate`; nothing connects to it.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # version comes from package.json "packageManager"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  deploy-artifacts:
+    name: Docker images, Compose, Nginx, scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Shell scripts
+        run: shellcheck -x -S warning infrastructure/scripts/*.sh
+
+      - name: Compose file is valid
+        run: |
+          printf 'DOMAIN=ci.example.test\nPOSTGRES_PASSWORD=ci\nREDIS_PASSWORD=ci\n' > .env
+          docker compose config --quiet
+          docker compose --profile tools config --quiet
+
+      - name: Nginx config is valid
+        run: |
+          mkdir -p certs/live/ci.example.test
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ci.example.test" \
+            -keyout certs/live/ci.example.test/privkey.pem -out certs/live/ci.example.test/fullchain.pem
+          docker run --rm -e DOMAIN=ci.example.test \
+            --add-host dashboard:127.0.0.1 --add-host api:127.0.0.1 \
+            -v "$PWD/infrastructure/nginx/templates:/etc/nginx/templates:ro" \
+            -v "$PWD/infrastructure/nginx/snippets:/etc/nginx/snippets:ro" \
+            -v "$PWD/certs:/etc/letsencrypt:ro" \
+            nginx:1.27-alpine nginx -t
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Build images
+        run: |
+          for target in api worker dashboard tools; do
+            docker buildx build --file infrastructure/docker/Dockerfile --target "$target" \
+              --cache-from type=gha,scope="$target" --cache-to type=gha,scope="$target",mode=max \
+              --tag "appzeto-ai/$target:ci" --load .
+          done
+      - name: Images start as a non-root user
+        run: |
+          for target in api worker dashboard tools; do
+            user=$(docker image inspect "appzeto-ai/$target:ci" --format '{{.Config.User}}')
+            echo "$target runs as '$user'"
+            [ "$user" = "node" ]
+          done

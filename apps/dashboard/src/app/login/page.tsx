@@ -3,9 +3,9 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
+import { safeNext } from '@/lib/safe-next';
 
 /** Only same-site paths are allowed after sign-in (no open redirect). */
-const safeNext = (n: string | null) => (n && n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/\\') ? n : '/');
 
 function LoginForm() {
   const params = useSearchParams();

@@ -145,6 +145,7 @@ export default function KnowledgePage() {
         actions={manage && (
           <>
             <ConfirmButton icon={<RefreshCw className="size-4" />} title="Sync product documents?" body="Creates or updates one document per catalogue item from its summary and features." confirmLabel="Sync" onConfirm={() => post('knowledge/sync-offerings', 'Product documents synced')}>Sync catalogue</ConfirmButton>
+            <ConfirmButton title="Re-index everything?" body="Recomputes the search vectors of every document. Needed after switching AI_MODE or the embedding model; costs a little embedding usage in live mode." confirmLabel="Re-index" onConfirm={() => post('knowledge/reindex-all', 'Re-indexing started')}>Re-index all</ConfirmButton>
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>Add</Button>
           </>
         )}

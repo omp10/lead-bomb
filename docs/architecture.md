@@ -1,6 +1,6 @@
 # Appzeto AI — System Architecture
 
-Status: **Stages 0–8 complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
+Status: **All stages (0–9) complete** (design, foundation, AI core + knowledge base, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard, hardening + deploy). Deployment: [deploy.md](deploy.md). Security checklist: [security.md](security.md). This is the source of truth for how the platform fits together. Decisions and trade-offs: [decisions.md](decisions.md). Data model: [database.md](database.md).
 
 ---
 
@@ -224,7 +224,8 @@ The real figures come from `UsageLog`; the spending caps hold regardless of the 
 - SSRF guard on every outbound URL: http/https only, standard ports, resolved IPs must not be private/loopback/link-local/metadata, re-checked on each redirect.
 - Browser: isolated context per job, no persistent profile, downloads blocked, timeouts and page caps, global concurrency cap (2 on a 4 vCPU box).
 - Integration credentials encrypted with AES-256-GCM (key from env) and never returned to the frontend.
-- Webhooks: Meta `X-Hub-Signature-256` HMAC; Gmail via authenticated Pub/Sub push; replays ignored.
+- Webhooks: Meta `X-Hub-Signature-256` HMAC; replays ignored. Gmail is polled with the connected account's OAuth token, so it needs no public endpoint (ADR-017).
+- Only three API paths are reachable from the internet (WhatsApp webhook, signed unsubscribe links, Google OAuth callback); Nginx returns 404 for the rest of `/api`, which the dashboard reaches internally.
 - JWT access tokens (15 min) + rotating refresh tokens (hashed, reuse detection), argon2id passwords, rate limiting, Helmet headers, audit log on every mutation.
 
 **Platform rules we design around, not against:**
@@ -270,8 +271,10 @@ packages/
   agents/         workflows (stage 3+)
   integrations/   external adapters + mocks (stage 3+)
 infrastructure/
-  docker/         Dockerfiles
-  nginx/          reverse proxy
+  docker/         Dockerfile (targets: api, worker, dashboard, tools)
+  nginx/          reverse proxy template + TLS/proxy snippets
+  scripts/        init/renew TLS, backup, restore, smoke test
+.github/          CI (typecheck, tests, build, image builds, config checks), Dependabot
 docs/
 docker-compose.yml        production stack
 docker-compose.dev.yml    local Postgres + Redis only

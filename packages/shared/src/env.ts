@@ -69,5 +69,29 @@ export function loadEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessEn
   if (env.AI_MODE === 'live' && !env.OPENAI_API_KEY) {
     throw new Error('Invalid environment configuration:\n  - OPENAI_API_KEY: required when AI_MODE=live');
   }
+  const unsafe = env.NODE_ENV === 'production' ? productionProblems(env) : [];
+  if (unsafe.length) throw new Error(`Unsafe production configuration:\n${unsafe.map((p) => `  - ${p}`).join('\n')}`);
   return env;
+}
+
+/**
+ * Settings that are fine on a laptop but dangerous on a server: example secrets copied from
+ * .env.example, the development database password, or public URLs left on localhost.
+ * Returns readable problems (never the values themselves).
+ */
+export function productionProblems(env: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  const str = (k: string) => (typeof env[k] === 'string' ? (env[k] as string) : undefined);
+  for (const k of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
+    if (str(k)?.includes('change-me')) problems.push(`${k}: still the example value; generate a random secret`);
+  }
+  if (str('JWT_ACCESS_SECRET') && str('JWT_ACCESS_SECRET') === str('JWT_REFRESH_SECRET')) {
+    problems.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different');
+  }
+  if (str('DATABASE_URL')?.includes('appzeto_dev_password')) problems.push('DATABASE_URL: uses the development database password');
+  for (const k of ['API_PUBLIC_URL', 'DASHBOARD_URL']) {
+    const v = str(k);
+    if (v && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(v)) problems.push(`${k}: points at localhost; set the public https address`);
+  }
+  return problems;
 }

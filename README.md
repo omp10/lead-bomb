@@ -2,7 +2,7 @@
 
 Autonomous, agentic sales and business-development platform for [Appzeto](https://appzeto.com). It discovers businesses with real buying intent, researches and audits their websites, matches them to Appzeto's products, qualifies them, talks to them, and books meetings for the sales team, inside strict cost, safety and compliance limits.
 
-> **Status: Stage 8 of 9 done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression), and meeting booking (free slots from Google Calendar, booking with a Meet link only after the prospect picks a time, reschedules, reminders, AI briefings) all work, operated from an admin dashboard (overview, inbox, approvals, meetings, leads, campaigns, catalogue, knowledge, agents, usage, settings; light/dark; live updates). Production deploy comes in stage 9. See [docs/architecture.md §9](docs/architecture.md#9-milestones).
+> **Status: all 9 stages done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard, hardening + deploy).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression), and meeting booking (free slots from Google Calendar, booking with a Meet link only after the prospect picks a time, reschedules, reminders, AI briefings) all work, operated from an admin dashboard (overview, inbox, approvals, meetings, leads, campaigns, catalogue, knowledge, agents, usage, settings; light/dark; live updates). It ships as Docker images behind Nginx with TLS, nightly backups and CI; see [docs/deploy.md](docs/deploy.md). See [docs/architecture.md §9](docs/architecture.md#9-milestones).
 >
 > **AI modes:** `AI_MODE=mock` (default) uses a clearly labelled fake provider: keyword-style embeddings and canned `[MOCK]` answers, no cost, no network. `AI_MODE=live` + `OPENAI_API_KEY` uses OpenAI. After switching, call `POST /api/v1/knowledge/reindex-all`.
 >
@@ -17,7 +17,9 @@ Autonomous, agentic sales and business-development platform for [Appzeto](https:
 | [docs/architecture.md](docs/architecture.md) | Verified Appzeto offerings, system design, agent workflows, dependencies, costs, security, milestones, blockers |
 | [docs/decisions.md](docs/decisions.md) | Architecture decision records |
 | [docs/database.md](docs/database.md) | ER diagram, table groups, idempotency, vector search |
-| [docs/api.md](docs/api.md) | REST endpoints available so far |
+| [docs/api.md](docs/api.md) | REST endpoints |
+| [docs/deploy.md](docs/deploy.md) | VPS setup, TLS, backups and restore, updates and rollback, going live |
+| [docs/security.md](docs/security.md) | Security checklist: what is enforced, what to do before go-live and regularly |
 
 ## Local development
 
@@ -47,7 +49,8 @@ packages/shared   env validation, permissions, queues, scoring engine, crypto, S
 packages/ai       OpenAI/mock providers, model routing, budget guard, tool registry, RAG
 packages/integrations  Brave Search, Google Places, Hunter clients + labelled mock discovery
 packages/database Prisma schema, migrations, seed, company/lead dedupe helpers
-docs/             architecture, decisions, database, API
+infrastructure/   Dockerfile (api, worker, dashboard, tools targets), Nginx config, ops scripts (TLS, backup, restore, smoke test)
+docs/             architecture, decisions, database, API, deploy, security
 ```
 
 ## Tests

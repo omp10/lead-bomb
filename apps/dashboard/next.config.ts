@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -19,6 +20,8 @@ const csp = [
 
 const config: NextConfig = {
   output: 'standalone',
+  // Trace from the monorepo root so the standalone server finds pnpm's hoisted dependencies.
+  outputFileTracingRoot: path.resolve(process.cwd(), '../..'),
   poweredByHeader: false,
   reactStrictMode: true,
   typedRoutes: false,

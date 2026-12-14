@@ -10,15 +10,15 @@ import {
   setSessionCookies,
   type TokenPair,
 } from '@/lib/server/session';
+import { proxiedPath } from '@/lib/server/bff-rules';
 
 /** Response headers worth passing through from the API. */
 const PASS_HEADERS = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options', 'content-length'];
-const BLOCKED = /^(auth\/(login|refresh|logout)|webhooks\/|u\/|integrations\/google\/callback|health)/;
 
 async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
-  const rel = path.map(encodeURIComponent).join('/');
-  if (BLOCKED.test(rel)) return NextResponse.json({ statusCode: 404, message: 'Not found' }, { status: 404 });
+  const rel = proxiedPath(path);
+  if (rel === null) return NextResponse.json({ statusCode: 404, message: 'Not found' }, { status: 404 });
 
   const method = req.method.toUpperCase();
   if (!['GET', 'HEAD'].includes(method) && !isSameOriginMutation(req)) {

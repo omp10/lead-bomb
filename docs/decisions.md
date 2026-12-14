@@ -18,7 +18,7 @@ Each record: context, decision, trade-off. Newest last.
 **Decision.** One queue per pipeline step, priorities (conversations highest), exponential backoff, dead-letter handling via `failed` jobs plus an `AgentRun` record, job IDs used for deduplication.
 **Trade-off.** Redis becomes a hard dependency; it is cheap to self-host and BullMQ gives retries, rate limiting, repeatable jobs and graceful shutdown without writing our own scheduler.
 
-## ADR-004 OpenAI Responses API as the only runtime LLM, behind a provider interface
+## ADR-004 OpenAI Responses API as the only runtime LLM, behind a provider interface (superseded by ADR-021)
 
 **Decision.** All model calls go through `packages/ai` (`LlmProvider` interface, OpenAI implementation). Models are chosen by *route* (`background`, `standard`, `complex`, `embedding`) and the route→model mapping is stored in `SystemSetting`.
 **Trade-off.** A thin abstraction to maintain; in exchange, model changes (OpenAI retires models often) and a future second provider are configuration, not code changes.
@@ -107,3 +107,10 @@ Each record: context, decision, trade-off. Newest last.
 **Decision.** One Dockerfile with four targets (api, worker, dashboard, tools) built from the monorepo; Compose runs them with Postgres, Redis and Nginx. Only Nginx publishes ports. The API is internal except three paths the internet must reach (WhatsApp webhook, unsubscribe links, Google OAuth callback); people reach everything else through the dashboard's server-side proxy. Migrations and the seed run as one-off `tools` containers before `up`. TLS from Let's Encrypt (standalone for the first certificate, webroot renewals). Nightly `pg_dump` plus a storage archive, verified and optionally copied off-server with rclone. Images are tagged with the git commit for rollback. In production the processes refuse example secrets, the development database password and localhost URLs.
 **Why.** The pilot budget fits one small VPS; Compose is enough to run and update it, and a single entry point keeps the attack surface to what Nginx allows. Keeping the API off the internet means a bug in an authenticated route cannot be reached without a dashboard session.
 **Trade-off.** No high availability or zero-downtime deploys: an update restarts the containers (seconds), and a server loss means restoring from the off-server backup. Moving to managed Postgres or a second server later changes only Compose and the connection strings.
+
+## ADR-021 Several model providers; pick the best model per job by measurement
+
+**Decision.** `packages/ai` has OpenAI, Anthropic and Google Gemini adapters behind one router. Each route in `ai.modelRouting` (background, standard, complex, embedding) names `provider:model`; a bare name means OpenAI, so existing settings are unchanged. Every adapter receives the same strict JSON Schema, and output is still validated with Zod. Usage logs record the real provider. Anthropic has no embedding model, so embeddings stay on OpenAI or Gemini (changing the embedding model means re-indexing the knowledge base). On Claude models that support it, a safety refusal is retried server-side on a fallback model; the usage log names the model that answered.
+**How to choose.** `apps/worker/src/scripts/compare-models.ts` replays real requests recorded with `AI_CAPTURE_DIR` (default plan: 20 first emails, 20 replies, 50 research profiles) against two or more models, behind a hard dollar cap and a dry run by default. It writes a blind review page (answers shuffled, labels hidden) and a report of average score, failure rate, cost per task and latency per model.
+**Why.** No single vendor is best at every job or price; the decision should rest on our own tasks.
+**Trade-off.** Three SDKs/APIs to keep current, and prices to maintain in Settings for every routed model (unpriced models are refused rather than treated as free). Gemini prices are not preset.

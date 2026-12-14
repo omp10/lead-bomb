@@ -4,6 +4,7 @@ import { safeFetch } from '@appzeto/shared';
 import type { AiService, UsageContext } from '../ai-service';
 import { chunkText } from './chunker';
 import { extractReadableText } from './html';
+import { isHashEmbedding, MOCK_EMBEDDING_MODEL } from '../providers/mock-provider';
 
 const toVectorLiteral = (v: number[]) => `[${v.map((x) => (Number.isFinite(x) ? x.toFixed(7) : '0')).join(',')}]`;
 export const contentHash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -42,7 +43,7 @@ export async function ingestDocument(
 
   const hash = contentHash(content);
   const routing = await ai.settings.get('ai.modelRouting');
-  const expectedModel = ai.isMock ? 'mock-hash-embedding' : routing.embedding;
+  const expectedModel = ai.isMock ? MOCK_EMBEDDING_MODEL : routing.embedding;
   const existing = await prisma.knowledgeChunk.findFirst({ where: { documentId }, select: { embeddingModel: true } });
   if (!opts.force && doc.status === 'READY' && doc.contentHash === hash && existing?.embeddingModel === expectedModel) {
     await prisma.knowledgeDocument.update({ where: { id: documentId }, data: { status: 'READY' } });
@@ -93,8 +94,9 @@ export interface RetrievedChunk {
 
 /** Semantic search over the knowledge base. Only chunks embedded with the current model are compared. */
 export async function retrieve(prisma: PrismaClient, ai: AiService, query: string, opts: RetrieveOptions = {}): Promise<RetrievedChunk[]> {
-  const { k = 5, approvedOnly = true, kinds = [], offeringIds = [], minSimilarity = ai.isMock ? 0.05 : 0.25 } = opts;
+  const { k = 5, approvedOnly = true, kinds = [], offeringIds = [] } = opts;
   const { vectors, model } = await ai.embed([query], 'knowledge.query', opts.context);
+  const minSimilarity = opts.minSimilarity ?? (isHashEmbedding(model) ? 0.05 : 0.25);
   const vector = toVectorLiteral(vectors[0]!);
 
   const rows = await prisma.$queryRaw<RetrievedChunk[]>`

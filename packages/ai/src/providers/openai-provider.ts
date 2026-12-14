@@ -1,13 +1,9 @@
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
-import type { EmbeddingResult, LlmProvider, StructuredRequest, StructuredResult } from '../types';
+import type { EmbeddingResult, JsonRequest, JsonResult, LlmProvider, StructuredRequest, StructuredResult } from '../types';
+import { AiOutputError, parseJsonText } from './shared';
 
-export class AiOutputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AiOutputError';
-  }
-}
+export { AiOutputError } from './shared';
 
 /** Real OpenAI provider: Responses API with strict structured outputs, and the embeddings API. */
 export class OpenAiProvider implements LlmProvider {
@@ -52,6 +48,29 @@ export class OpenAiProvider implements LlmProvider {
     // Re-validate with Zod: refinements are not expressible in JSON Schema.
     const data = req.schema.parse(parsed);
     return { data, usage, model: response.model ?? req.model };
+  }
+
+  async generateJson(req: JsonRequest): Promise<JsonResult> {
+    const content: OpenAI.Responses.ResponseInputContent[] = [{ type: 'input_text', text: req.input }];
+    for (const img of req.images ?? []) content.push({ type: 'input_image', image_url: img.url, detail: img.detail ?? 'low' });
+    const response = await this.client.responses.create({
+      model: req.model,
+      instructions: req.instructions,
+      input: [{ role: 'user', content }],
+      text: { format: { type: 'json_schema', name: req.schemaName, schema: req.jsonSchema, strict: true } },
+      max_output_tokens: req.maxOutputTokens,
+      ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+      store: false,
+    });
+    const usage = {
+      inputTokens: response.usage?.input_tokens ?? 0,
+      cachedInputTokens: response.usage?.input_tokens_details?.cached_tokens ?? 0,
+      outputTokens: response.usage?.output_tokens ?? 0,
+    };
+    if (response.status === 'incomplete') {
+      throw new AiOutputError(`Model output incomplete: ${response.incomplete_details?.reason ?? 'unknown reason'}`);
+    }
+    return { data: parseJsonText(response.output_text), usage, model: response.model ?? req.model };
   }
 
   async embed(texts: string[], model: string, dimensions: number): Promise<EmbeddingResult> {

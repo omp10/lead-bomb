@@ -119,6 +119,8 @@ Create the log files once: `sudo touch /var/log/appzeto-{backup,tls}.log && sudo
 | Google OAuth client | Google Cloud console → Credentials | Authorised redirect URI `https://<DOMAIN>/api/v1/integrations/google/callback`; then `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env`, and **Settings → Integrations → Connect Google** in the dashboard |
 | WhatsApp Cloud API | Meta app → WhatsApp → Configuration | Callback URL `https://<DOMAIN>/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_VERIFY_TOKEN`; plus the other `WHATSAPP_*` values |
 | OpenAI | platform.openai.com | `OPENAI_API_KEY`, `AI_MODE=live`. Set a monthly limit in the OpenAI dashboard as well as in **Settings → budget.global** |
+| Anthropic (optional) | platform.claude.com | `ANTHROPIC_API_KEY`, only if a route uses `anthropic:` models. Set a spend limit in the Claude Console too |
+| Google Gemini (optional) | aistudio.google.com | `GEMINI_API_KEY`, only if a route uses `gemini:` models; add its prices in Settings |
 | Discovery | Brave / Google Places | `BRAVE_SEARCH_API_KEY`, `GOOGLE_PLACES_API_KEY`, `DISCOVERY_MOCK=false` |
 | Sending | `.env` | `CHANNELS_MOCK=false` only after SPF, DKIM and DMARC pass for the sending domain |
 

@@ -1,4 +1,4 @@
-import type { EmbeddingResult, LlmProvider, StructuredRequest, StructuredResult } from '../types';
+import type { EmbeddingResult, JsonRequest, JsonResult, LlmProvider, StructuredRequest, StructuredResult } from '../types';
 import { estimateTokens } from '../tokens';
 
 /**
@@ -12,6 +12,15 @@ import { estimateTokens } from '../tokens';
  *   (clearly marked as mock). Without one the call fails instead of inventing output.
  */
 export const MOCK_EMBEDDING_MODEL = 'mock-hash-embedding';
+/**
+ * Free, offline embeddings for live mode when no provider with an embedding model is configured
+ * (Anthropic has none). Same hashing as mock mode: matches shared words, not meaning.
+ * Set `ai.modelRouting.embedding` to this value to use it.
+ */
+export const LOCAL_EMBEDDING_MODEL = 'local:hash-embedding';
+
+/** Hash-based vectors score lower than real embeddings, so retrieval uses a lower similarity floor. */
+export const isHashEmbedding = (model: string) => model === MOCK_EMBEDDING_MODEL || model === LOCAL_EMBEDDING_MODEL;
 export const MOCK_CHAT_MODEL = 'mock-llm';
 
 export class MockNotConfiguredError extends Error {
@@ -63,6 +72,10 @@ export class MockProvider implements LlmProvider {
       usage: { inputTokens: estimateTokens(req.instructions + req.input), cachedInputTokens: 0, outputTokens: 0 },
       model: MOCK_CHAT_MODEL,
     };
+  }
+
+  async generateJson(_req: JsonRequest): Promise<JsonResult> {
+    throw new Error('The mock provider cannot replay recorded requests: set AI_MODE=live and a provider API key');
   }
 
   async embed(texts: string[], _model: string, dimensions: number): Promise<EmbeddingResult> {

@@ -1,8 +1,14 @@
+import { appendFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import type { PrismaClient } from '@appzeto/database';
 import type { ZodType } from 'zod';
 import { BudgetGuard } from './budget';
-import { costUsd, worstCaseCostUsd } from './pricing';
-import { MockProvider, type MockableRequest } from './providers/mock-provider';
+import { costUsd, UnknownModelPriceError, worstCaseCostUsd } from './pricing';
+import { AnthropicProvider } from './providers/anthropic-provider';
+import { GeminiProvider } from './providers/gemini-provider';
+import { parseModelRef, type ProviderName, RouterProvider } from './providers/router-provider';
+import { strictJsonSchema } from './providers/shared';
+import { hashEmbedding, LOCAL_EMBEDDING_MODEL, MockProvider, type MockableRequest } from './providers/mock-provider';
 import { OpenAiProvider } from './providers/openai-provider';
 import { SettingsReader } from './settings-reader';
 import { estimateTokens } from './tokens';
@@ -63,6 +69,8 @@ export class AiService {
     private readonly prisma: PrismaClient,
     private readonly provider: LlmProvider,
     readonly settings: SettingsReader,
+    /** When set, every structured request is appended to <dir>/requests.jsonl for the model comparison. */
+    private readonly captureDir?: string,
   ) {
     this.budget = new BudgetGuard(prisma, settings);
   }
@@ -93,8 +101,9 @@ export class AiService {
       temperature: call.temperature,
       mock: call.mock,
     };
+    if (this.captureDir) await this.capture(call, model, maxOutputTokens);
     const result = await this.provider.generateStructured(req);
-    const cost = costUsd(result.model, result.usage, pricing);
+    const cost = callCost(result.model, model, result.usage, pricing);
     await this.recordUsage(call.operation, result.model, result.usage, cost, call.context);
     return { data: result.data, model: result.model, usage: result.usage, costUsd: cost, isMock: this.provider.isMock };
   }
@@ -104,6 +113,10 @@ export class AiService {
     const [routing, pricing] = await Promise.all([this.settings.get('ai.modelRouting'), this.settings.get('ai.modelPricing')]);
     if (routing.embeddingDimensions !== EMBEDDING_DIMENSIONS) {
       throw new Error(`ai.modelRouting.embeddingDimensions must be ${EMBEDDING_DIMENSIONS} to match the database column`);
+    }
+    // Built-in hash embeddings: no provider call, no cost, nothing to record.
+    if (!this.provider.isMock && routing.embedding === LOCAL_EMBEDDING_MODEL) {
+      return { vectors: texts.map((t) => hashEmbedding(t, EMBEDDING_DIMENSIONS)), model: LOCAL_EMBEDDING_MODEL };
     }
     const vectors: number[][] = [];
     let model = routing.embedding;
@@ -119,6 +132,29 @@ export class AiService {
       await this.recordUsage(operation, res.model, res.usage, costUsd(res.model, res.usage, pricing), context);
     }
     return { vectors, model };
+  }
+
+  /** Records the request (not the answer) for offline replay against other models. */
+  private async capture<T>(call: StructuredCall<T>, model: string, maxOutputTokens: number) {
+    try {
+      await mkdir(this.captureDir!, { recursive: true });
+      const line = {
+        at: new Date().toISOString(),
+        operation: call.operation,
+        route: call.route,
+        model,
+        instructions: call.instructions,
+        input: call.input,
+        images: call.images ?? [],
+        schemaName: call.schemaName,
+        jsonSchema: strictJsonSchema(call.schema, call.schemaName),
+        maxOutputTokens,
+        temperature: call.temperature,
+      };
+      await appendFile(path.join(this.captureDir!, 'requests.jsonl'), `${JSON.stringify(line)}\n`);
+    } catch {
+      // Capturing is a diagnostic aid; it must never break the real call.
+    }
   }
 
   private async assertRunTokenBudget(agentRunId: string | undefined, upcoming: number) {
@@ -137,7 +173,7 @@ export class AiService {
     await this.prisma.$transaction([
       this.prisma.usageLog.create({
         data: {
-          provider: 'OPENAI',
+          provider: USAGE_PROVIDER[parseModelRef(model).provider],
           operation: this.provider.isMock ? `${operation} [mock]` : operation,
           model,
           inputTokens: usage.inputTokens,
@@ -166,13 +202,41 @@ export class AiService {
   }
 }
 
+const USAGE_PROVIDER: Record<ProviderName, 'OPENAI' | 'ANTHROPIC' | 'GEMINI'> = { openai: 'OPENAI', anthropic: 'ANTHROPIC', gemini: 'GEMINI' };
+
+/**
+ * Cost of a call. A server-side fallback can answer with a different model than requested;
+ * if that model has no configured price, charge the requested model's price rather than
+ * failing after the call already happened.
+ */
+function callCost(served: string, requested: string, usage: TokenUsage, pricing: Parameters<typeof costUsd>[2]): number {
+  try {
+    return costUsd(served, usage, pricing);
+  } catch (err) {
+    if (err instanceof UnknownModelPriceError && served !== requested) return costUsd(requested, usage, pricing);
+    throw err;
+  }
+}
+
 export interface AiRuntimeEnv {
   AI_MODE: 'mock' | 'live';
   OPENAI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  AI_CAPTURE_DIR?: string;
+}
+
+/** The real providers that have keys, behind one router. Used by the app and the model comparison. */
+export function createLiveProvider(env: AiRuntimeEnv): RouterProvider {
+  return new RouterProvider({
+    ...(env.OPENAI_API_KEY ? { openai: new OpenAiProvider(env.OPENAI_API_KEY) } : {}),
+    ...(env.ANTHROPIC_API_KEY ? { anthropic: new AnthropicProvider(env.ANTHROPIC_API_KEY) } : {}),
+    ...(env.GEMINI_API_KEY ? { gemini: new GeminiProvider(env.GEMINI_API_KEY) } : {}),
+  });
 }
 
 export function createAiService(prisma: PrismaClient, env: AiRuntimeEnv): AiService {
-  const provider: LlmProvider =
-    env.AI_MODE === 'live' && env.OPENAI_API_KEY ? new OpenAiProvider(env.OPENAI_API_KEY) : new MockProvider();
-  return new AiService(prisma, provider, new SettingsReader(prisma));
+  const live = env.AI_MODE === 'live' ? createLiveProvider(env) : null;
+  const provider: LlmProvider = live && live.configured.length ? live : new MockProvider();
+  return new AiService(prisma, provider, new SettingsReader(prisma), env.AI_CAPTURE_DIR || undefined);
 }

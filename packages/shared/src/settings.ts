@@ -188,6 +188,11 @@ export const SETTINGS = {
       'gpt-6.2-sol': { input: 2, cachedInput: 0.1, output: 10 },
       'gpt-6.3-astra': { input: 8, cachedInput: 0.4, output: 40 },
       'text-embedding-3-small': { input: 0.02, cachedInput: 0.02, output: 0 },
+      // Anthropic list prices (Claude API reference, 2026-11-03). Cache writes (1.25x input) are charged as plain input.
+      'anthropic:claude-haiku-5-5': { input: 0.1, cachedInput: 0.01, output: 0.5 },
+      'anthropic:claude-sonnet-5-5': { input: 2, cachedInput: 0.1, output: 10 },
+      'anthropic:claude-opus-5-5': { input: 4, cachedInput: 0.2, output: 20 },
+      // Gemini: add "gemini:<model>" entries in Settings with prices from Google's pricing page before routing to it.
     },
   },
   'budget.global': {

@@ -238,6 +238,8 @@ enum AgentType {
 
 enum UsageProvider {
   OPENAI
+  ANTHROPIC
+  GEMINI
   BRAVE_SEARCH
   GOOGLE_PLACES
   HUNTER

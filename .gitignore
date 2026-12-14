@@ -10,6 +10,8 @@ coverage/
 packages/database/src/generated/
 storage/
 backups/
+ai-capture/
+model-comparison-*/
 .DS_Store
 *.tsbuildinfo
 .claude/settings.local.json

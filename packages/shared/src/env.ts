@@ -14,6 +14,10 @@ export const baseEnvSchema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY must be 32 bytes, base64 encoded'),
   AI_MODE: z.enum(['mock', 'live']).default('mock'),
   OPENAI_API_KEY: optionalString,
+  ANTHROPIC_API_KEY: optionalString,
+  GEMINI_API_KEY: optionalString,
+  /** Optional: record every AI request (JSONL) here so the model comparison can replay them. Contains prospect data. */
+  AI_CAPTURE_DIR: optionalString,
   USD_INR_RATE: z.coerce.number().positive().default(88),
   /** Screenshots and reports (worker writes, API serves). Relative paths are resolved from the repo root. */
   STORAGE_DIR: z.string().default('./storage'),
@@ -66,8 +70,8 @@ export function loadEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessEn
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   const env = result.data as z.infer<S> & BaseEnv;
-  if (env.AI_MODE === 'live' && !env.OPENAI_API_KEY) {
-    throw new Error('Invalid environment configuration:\n  - OPENAI_API_KEY: required when AI_MODE=live');
+  if (env.AI_MODE === 'live' && !env.OPENAI_API_KEY && !env.ANTHROPIC_API_KEY && !env.GEMINI_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  - AI_MODE=live needs at least one of OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY');
   }
   const unsafe = env.NODE_ENV === 'production' ? productionProblems(env) : [];
   if (unsafe.length) throw new Error(`Unsafe production configuration:\n${unsafe.map((p) => `  - ${p}`).join('\n')}`);

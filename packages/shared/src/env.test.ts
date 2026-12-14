@@ -44,3 +44,14 @@ describe('production configuration check', () => {
     expect(() => loadEnv(apiEnvSchema, { ...good, NODE_ENV: 'development', API_PUBLIC_URL: 'http://localhost:4000' })).not.toThrow();
   });
 });
+
+describe("AI provider keys", () => {
+  const dev = { DATABASE_URL: "postgresql://a:b@localhost:5432/c", REDIS_URL: "redis://localhost:6379", ENCRYPTION_KEY: key, JWT_ACCESS_SECRET: "a".repeat(40), JWT_REFRESH_SECRET: "b".repeat(40) };
+  it("live mode accepts any one provider key", () => {
+    expect(() => loadEnv(apiEnvSchema, { ...dev, AI_MODE: "live", ANTHROPIC_API_KEY: "k" })).not.toThrow();
+    expect(() => loadEnv(apiEnvSchema, { ...dev, AI_MODE: "live", GEMINI_API_KEY: "k" })).not.toThrow();
+  });
+  it("live mode without any key is refused", () => {
+    expect(() => loadEnv(apiEnvSchema, { ...dev, AI_MODE: "live" })).toThrow(/at least one of/);
+  });
+});

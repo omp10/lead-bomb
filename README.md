@@ -4,7 +4,7 @@ Autonomous, agentic sales and business-development platform for [Appzeto](https:
 
 > **Status: all 9 stages done (foundation, AI core, discovery + research, website audits, matching + qualification, conversations, meetings, dashboard, hardening + deploy).** API, database, auth, worker runtime, OpenAI layer with budgets and usage tracking, tool registry, knowledge base, campaigns, lead discovery (Brave / Google Places), safe website crawling with Playwright, company research, manual leads, CSV import, and website audits (speed, SEO, accessibility, mobile, conversion, security basics; HTML/PDF report), offering matching and evidence-backed qualification with deterministic scoring, human overrides and HOT-lead notifications, and compliant email/WhatsApp conversations (approval-first outreach, follow-ups, AI replies with escalation, human takeover, unsubscribe and suppression), and meeting booking (free slots from Google Calendar, booking with a Meet link only after the prospect picks a time, reschedules, reminders, AI briefings) all work, operated from an admin dashboard (overview, inbox, approvals, meetings, leads, campaigns, catalogue, knowledge, agents, usage, settings; light/dark; live updates). It ships as Docker images behind Nginx with TLS, nightly backups and CI; see [docs/deploy.md](docs/deploy.md). See [docs/architecture.md §9](docs/architecture.md#9-milestones).
 >
-> **AI modes:** `AI_MODE=mock` (default) uses a clearly labelled fake provider: keyword-style embeddings and canned `[MOCK]` answers, no cost, no network. `AI_MODE=live` + `OPENAI_API_KEY` uses OpenAI. After switching, call `POST /api/v1/knowledge/reindex-all`.
+> **AI modes:** `AI_MODE=mock` (default) uses a clearly labelled fake provider: keyword-style embeddings and canned `[MOCK]` answers, no cost, no network. `AI_MODE=live` uses real models from OpenAI, Anthropic or Google Gemini: each route in Settings → `ai.modelRouting` names `provider:model` (a bare name is OpenAI), and only the providers you route to need a key. To choose models by evidence, see the model comparison in [docs/decisions.md ADR-021](docs/decisions.md). After switching, call `POST /api/v1/knowledge/reindex-all`.
 >
 > **Discovery modes:** with `BRAVE_SEARCH_API_KEY` / `GOOGLE_PLACES_API_KEY` set, discovery uses the real APIs (quota-limited in settings `discovery.quotas`). `DISCOVERY_MOCK=true` uses fictional businesses on reserved `.invalid` domains served from built-in fixtures; no real business is contacted. With neither, discovery reports that no provider is configured.
 >
@@ -61,7 +61,7 @@ apps/api          NestJS REST API (auth, RBAC, settings, catalogue, knowledge, c
 apps/worker       BullMQ worker: agent runtime, browser pool + crawler, discovery and research agents, scheduler
 apps/dashboard    Next.js admin dashboard (server-side session proxy, live updates over SSE)
 packages/shared   env validation, permissions, queues, scoring engine, crypto, SSRF-safe fetch
-packages/ai       OpenAI/mock providers, model routing, budget guard, tool registry, RAG
+packages/ai       OpenAI/Anthropic/Gemini/mock providers, model routing, budget guard, tool registry, RAG
 packages/integrations  Brave Search, Google Places, Hunter clients + labelled mock discovery
 packages/database Prisma schema, migrations, seed, company/lead dedupe helpers
 infrastructure/   Dockerfile (api, worker, dashboard, tools targets), Nginx config, ops scripts (TLS, backup, restore, smoke test)

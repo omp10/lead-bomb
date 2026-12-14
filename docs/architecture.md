@@ -191,6 +191,8 @@ Self-hosted: PostgreSQL 17 + pgvector, Redis 7, Playwright Chromium, Lighthouse,
 
 Avoid `gpt-5*`, `o3*`, `gpt-4o*`, `gpt-4.1*`: shut down or shutting down by early 2027.
 
+Any route can point at another provider instead, as `anthropic:<model>` or `gemini:<model>` (ADR-021). Decide with the model comparison script, not by default.
+
 ---
 
 ## 7. Estimated operating cost (pilot)

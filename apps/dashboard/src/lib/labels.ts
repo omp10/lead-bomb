@@ -22,4 +22,15 @@ const STATUS_TONE: Record<string, Tone> = {
 export const stageTone = (s: string) => STAGE_TONE[s] ?? 'gray';
 export const tempTone = (s: string) => TEMP_TONE[s] ?? 'gray';
 export const statusTone = (s: string) => STATUS_TONE[s] ?? 'gray';
-export const label = (s: string | null | undefined) => (s ? s.replace(/[_.]/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : '—');
+/** Words that keep their own spelling inside an otherwise sentence-case label. */
+const SPECIAL: Record<string, string> = { seo: 'SEO', ai: 'AI', api: 'API', csv: 'CSV', url: 'URL', pdf: 'PDF', html: 'HTML', cta: 'CTA', whatsapp: 'WhatsApp', openai: 'OpenAI', gmail: 'Gmail', google: 'Google', brave: 'Brave', hunter: 'Hunter' };
+
+/** "BRAVE_SEARCH" → "Brave search", "seo" → "SEO". */
+export const label = (s: string | null | undefined) =>
+  s
+    ? s
+        .replace(/[_.]/g, ' ')
+        .toLowerCase()
+        .replace(/^\w/, (c) => c.toUpperCase())
+        .replace(/\b[a-z]+\b/gi, (w) => SPECIAL[w.toLowerCase()] ?? w)
+    : '—';

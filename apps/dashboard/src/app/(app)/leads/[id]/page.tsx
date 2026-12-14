@@ -131,8 +131,8 @@ function OverviewTab({ lead }: { lead: Lead }) {
   const can = useCan();
   const p = lead.company.profile;
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
+    <div className="grid gap-4 xl:grid-cols-3">
+      <div className="space-y-4 xl:col-span-2">
         <Card title={<span className="flex items-center gap-2">Summary {(p?.isMock || lead.summary?.includes('[MOCK')) && <MockBadge what="Mock AI" />}</span>}>
           <div className="prose-msg text-sm">{lead.summary ?? p?.summary ?? 'Not researched yet.'}</div>
           {lead.qualificationReason && <div className="mt-3 border-t border-line pt-3 text-xs text-fg-muted">{lead.qualificationReason}</div>}
@@ -269,8 +269,8 @@ function ScoreTab({ lead }: { lead: Lead }) {
   if (!s) return <Card><Empty title="Not scored yet">Qualification runs after research. You can start it from the actions above.</Empty></Card>;
   const overrides = s.signals.overrides ?? {};
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
+    <div className="grid gap-4 xl:grid-cols-3">
+      <div className="space-y-4 xl:col-span-2">
         <Card title={<span className="flex items-center gap-2">Signals {s.signals.isMock && <MockBadge what="Mock AI" />}</span>} padded={false}>
           <Table>
             <thead><tr><th>Signal</th><th>Level</th><th>Points</th><th>Why</th><th /></tr></thead>
@@ -287,7 +287,7 @@ function ScoreTab({ lead }: { lead: Lead }) {
                       {ov && <div className="mt-1"><Badge tone="violet" title={`${ov.byName}: ${ov.note}`}>Set by {ov.byName}</Badge></div>}
                     </td>
                     <td className="tabular-nums">{dim ? `${dim.points}/${dim.weight}` : '—'}</td>
-                    <td className="max-w-sm text-xs text-fg-muted">{ov ? ov.note : (ai?.evidence ?? []).slice(0, 2).join(' · ') || '—'}</td>
+                    <td className="min-w-48 text-xs text-fg-muted">{(() => { const why = ov ? ov.note : (ai?.evidence ?? []).slice(0, 2).join(' · ') || '—'; return <span className="line-clamp-3 [overflow-wrap:anywhere]" title={why}>{why}</span>; })()}</td>
                     <td>{can('leads:write') && <Button size="sm" variant="ghost" onClick={() => setEditing(d)}>{ov ? 'Change' : 'Set'}</Button>}</td>
                   </tr>
                 );
@@ -514,7 +514,7 @@ function AssignSelect({ lead }: { lead: Lead }) {
   return (
     <Select
       aria-label="Owner"
-      className="h-9 w-44"
+      className="h-9 w-44!"
       value={lead.assignedTo?.id ?? ''}
       onChange={(e) => act(() => api.patch(`leads/${lead.id}`, { assignedToId: e.target.value || null }), 'Owner updated').catch(() => undefined)}
       options={[{ value: '', label: 'Unassigned' }, ...users.data.filter((u) => u.isActive || u.id === lead.assignedTo?.id).map((u) => ({ value: u.id, label: u.name }))]}

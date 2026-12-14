@@ -83,7 +83,7 @@ function MessageBubble({ m, conv }: { m: Msg; conv: Conversation }) {
           <span>· {fmtDateTime(m.sentAt ?? m.createdAt)}</span>
           {mine && <Badge tone={statusTone(m.status)}>{label(m.status)}</Badge>}
           {meta.aiMock && <MockBadge what="Mock AI" />}
-          {meta.channelMock && <MockBadge what="Not delivered (mock channel)" />}
+          {meta.channelMock && <MockBadge what={mine ? 'Not delivered (mock channel)' : 'Simulated (mock channel)'} />}
           {meta.calendarMock && <MockBadge what="Mock calendar" />}
           {meta.editedByHuman && <Badge tone="blue">Edited by a person</Badge>}
           {!mine && meta.intent && <Badge tone="violet">{label(meta.intent)}</Badge>}

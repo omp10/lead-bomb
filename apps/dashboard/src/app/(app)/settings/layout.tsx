@@ -18,7 +18,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const can = useCan();
   return (
     <>
-      <nav className="mb-5 flex gap-1 overflow-x-auto border-b border-line" aria-label="Settings">
+      <nav className="mb-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label="Settings">
         {TABS.filter((t) => can(t.perm)).map((t) => (
           <Link
             key={t.href}

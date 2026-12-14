@@ -51,7 +51,7 @@ export default function CompliancePage() {
           <Button type="submit" variant="primary" loading={busy} disabled={!value.trim()}>Add</Button>
         </form>
       </Card>
-      <Card padded={false} title="Entries" actions={<Input aria-label="Search" className="h-8 w-56 text-xs" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />}>
+      <Card padded={false} title="Entries" actions={<Input aria-label="Search" className="h-8 w-56! text-xs" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />}>
         {q.isLoading ? (
           <Spinner />
         ) : q.error ? (

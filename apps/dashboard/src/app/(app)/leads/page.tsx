@@ -214,8 +214,8 @@ function LeadsInner() {
           </>
         )}
       />
-      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-        <Input placeholder="Search company or domain…" value={search} onChange={(e) => setSearch(e.target.value)} className="lg:col-span-2" aria-label="Search" />
+      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <Input placeholder="Search company or domain…" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:col-span-2 lg:col-span-4" aria-label="Search" />
         <Select aria-label="Stage" value={filters.stage} onChange={(e) => update({ stage: e.target.value })} options={[{ value: '', label: 'All stages' }, ...STAGES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Temperature" value={filters.temperature} onChange={(e) => update({ temperature: e.target.value })} options={[{ value: '', label: 'Any temperature' }, ...TEMPERATURES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Sort" value={filters.sort} onChange={(e) => update({ sort: e.target.value })} options={[{ value: 'newest', label: 'Newest first' }, { value: 'score', label: 'Highest score' }]} />

@@ -46,10 +46,10 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
       <div className={clsx('flex w-full flex-col border-r border-line bg-surface md:w-80 md:shrink-0 xl:w-96', params.id && 'hidden md:flex')}>
         <div className="space-y-2 border-b border-line p-3">
           <h1 className="text-base font-semibold">Inbox</h1>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <Select aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)} options={[{ value: '', label: 'All channels' }, { value: 'EMAIL', label: 'Email' }, { value: 'WHATSAPP', label: 'WhatsApp' }]} className="h-8 text-xs" />
             <Select aria-label="Handled by" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: '', label: 'AI + people' }, { value: 'AI', label: 'AI' }, { value: 'HUMAN', label: 'Person' }, { value: 'PAUSED', label: 'Paused' }]} className="h-8 text-xs" />
-            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Any status' }, { value: 'OPEN', label: 'Open' }, { value: 'WAITING_PROSPECT', label: 'Waiting' }, { value: 'CLOSED', label: 'Closed' }]} className="h-8 text-xs" />
+            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Any status' }, { value: 'OPEN', label: 'Open' }, { value: 'WAITING_PROSPECT', label: 'Waiting' }, { value: 'CLOSED', label: 'Closed' }]} className="col-span-2 h-8 text-xs" />
           </div>
           <label className="flex items-center gap-2 text-xs text-fg-muted">
             <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine

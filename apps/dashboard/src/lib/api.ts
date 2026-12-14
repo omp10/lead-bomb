@@ -10,6 +10,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Settings errors carry Zod issues as a JSON string in `detail`; turn them into readable issues. */
+export function issuesFromDetail(detail: unknown): { path: string; message: string }[] {
+  let raw: unknown = detail;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((i): i is { path?: unknown[]; message: string } => typeof i === 'object' && i !== null && typeof (i as { message?: unknown }).message === 'string')
+    .map((i) => ({ path: Array.isArray(i.path) ? i.path.join('.') : '', message: i.message }));
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   const res = await fetch(`/bff/${path.replace(/^\//, '')}`, {
@@ -29,9 +45,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(401, 'Your session has ended. Please sign in again.');
   }
   if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as { message?: string | string[]; issues?: { path: string; message: string }[] } | null;
+    const err = (await res.json().catch(() => null)) as { message?: string | string[]; issues?: { path: string; message: string }[]; detail?: unknown } | null;
     const msg = Array.isArray(err?.message) ? err.message.join('; ') : (err?.message ?? `Request failed (${res.status})`);
-    const issues = err?.issues ?? [];
+    const issues = err?.issues ?? issuesFromDetail(err?.detail);
     throw new ApiError(res.status, issues.length ? `${msg}: ${issues.map((i) => `${i.path || 'value'} ${i.message}`).join('; ')}` : msg, issues);
   }
   if (res.status === 204) return undefined as T;

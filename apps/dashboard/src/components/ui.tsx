@@ -106,7 +106,7 @@ const TONE_TEXT: Record<Tone, string> = {
 
 export function Badge({ tone = 'gray', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={clsx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ring-1 ring-inset', TONE_BADGE[tone])}>
+    <span title={title} className={clsx('inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset', TONE_BADGE[tone])}>
       {children}
     </span>
   );
@@ -144,7 +144,8 @@ export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
 }
 export function Select({ options, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { options: (string | { value: string; label: string })[] }) {
   return (
-    <select {...props} className={clsx(FIELD, 'h-9 pr-8', props.className)}>
+    // Default height only when the caller sets none: two h-* classes would fight by stylesheet order.
+    <select {...props} className={clsx(FIELD, !/(^|\s)h-/.test(props.className ?? '') && 'h-9', 'pr-8', props.className)}>
       {options.map((o) => (typeof o === 'string' ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>))}
     </select>
   );
@@ -236,7 +237,7 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -259,7 +260,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
 
 export function Table({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-left text-sm [&_td]:px-4 [&_td]:py-2.5 [&_th]:px-4 [&_th]:py-2 [&_th]:text-xs [&_th]:font-medium [&_th]:text-fg-muted [&_tbody_tr]:border-t [&_tbody_tr]:border-line [&_tbody_tr:hover]:bg-muted/50">
         {children}
       </table>
@@ -353,13 +354,16 @@ export function ConfirmButton({
 
 export function KeyValue({ items }: { items: [ReactNode, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
-      {items.map(([k, v], i) => (
-        <div key={i} className="contents">
-          <dt className="text-fg-muted">{k}</dt>
-          <dd className="min-w-0 break-words text-fg">{v ?? '—'}</dd>
-        </div>
-      ))}
-    </dl>
+    // Side by side when the card is wide enough, label above value in narrow cards.
+    <div className="@container">
+      <dl className="grid grid-cols-1 text-sm @[20rem]:grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] @[20rem]:gap-x-4 @[20rem]:gap-y-2">
+        {items.map(([k, v], i) => (
+          <div key={i} className="contents">
+            <dt className={clsx('text-xs text-fg-muted @[20rem]:mt-0 @[20rem]:text-sm', i > 0 && 'mt-2')}>{k}</dt>
+            <dd className="min-w-0 text-fg [overflow-wrap:anywhere]">{v ?? '—'}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }

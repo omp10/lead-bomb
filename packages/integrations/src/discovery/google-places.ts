@@ -13,7 +13,7 @@ interface PlacesResponse {
     userRatingCount?: number;
     googleMapsUri?: string;
     businessStatus?: string;
-    addressComponents?: { longText: string; types: string[] }[];
+    addressComponents?: { longText?: string; types?: string[] }[];   // Google omits `types` on some components
   }[];
 }
 
@@ -53,7 +53,7 @@ export class GooglePlacesProvider implements DiscoveryProvider {
     return (data.places ?? [])
       .filter((p) => p.businessStatus !== 'CLOSED_PERMANENTLY')
       .map((p) => {
-        const comp = (type: string) => p.addressComponents?.find((c) => c.types.includes(type))?.longText ?? null;
+        const comp = (type: string) => p.addressComponents?.find((c) => c.types?.includes(type))?.longText ?? null;
         const name = p.displayName?.text ?? 'Unknown business';
         return {
           source: this.id,

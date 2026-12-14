@@ -71,4 +71,30 @@ describe('GooglePlacesProvider', () => {
     const results = await new GooglePlacesProvider('k').search({ query: 'cafe in Indore', kind: 'places', count: 5 });
     expect(results.map((r) => r.companyName)).toEqual(['Open Cafe']);
   });
+
+  it('reads city and country when some address components have no types (real API response)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            places: [
+              {
+                id: 'a',
+                displayName: { text: 'RG Cloud Kitchen' },
+                addressComponents: [
+                  { longText: '12' }, // Google sends some components without `types`
+                  { longText: 'Indore', types: ['locality', 'political'] },
+                  { longText: 'India', types: ['country', 'political'] },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const [r] = await new GooglePlacesProvider('k').search({ query: 'cloud kitchen in Indore', kind: 'places', count: 5 });
+    expect(r).toMatchObject({ companyName: 'RG Cloud Kitchen', city: 'Indore', country: 'India' });
+  });
 });

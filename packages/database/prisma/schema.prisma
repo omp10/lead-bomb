@@ -612,6 +612,8 @@ model Lead {
   score          LeadScore?
   scoreHistory   LeadScoreHistory[]
   facts          LeadFact[]
+  demoLinks      DemoLink[]
+  projectBrief   ProjectBrief?
   notes          Note[]
   conversations  Conversation[]
   meetings       Meeting[]
@@ -1206,4 +1208,80 @@ model SalesAgent {
   updatedAt            DateTime @updatedAt @db.Timestamptz
 
   campaigns Campaign[]
+}
+
+enum DemoKind {
+  PLAY_STORE
+  APP_STORE
+  VIDEO
+  WEB_DEMO
+  BROCHURE
+  PORTFOLIO
+  CASE_STUDY
+}
+
+enum DemoDesk {
+  ALL
+  INDIA
+  INTERNATIONAL
+}
+
+/// A demo, store link, video, brochure or portfolio piece the agents may share.
+/// Set by the team; the AI only chooses among active ones and never writes URLs itself.
+model DemoAsset {
+  id            String   @id @default(cuid())
+  kind          DemoKind
+  title         String
+  /// One or two sentences the agent may say about it
+  description   String
+  url           String
+  /// Offerings it demonstrates; empty = any
+  offeringSlugs String[]
+  desk          DemoDesk @default(ALL)
+  /// Portfolio / case study details (only what the client allowed us to share)
+  clientName    String?
+  industry      String?
+  result        String?
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+
+  links DemoLink[]
+
+  @@index([isActive])
+}
+
+/// A tracked link to a demo sent to one lead; opening it is a buying signal.
+model DemoLink {
+  id             String    @id @default(cuid())
+  token          String    @unique
+  assetId        String
+  leadId         String
+  conversationId String?
+  opens          Int       @default(0)
+  firstOpenedAt  DateTime? @db.Timestamptz
+  lastOpenedAt   DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  asset DemoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  lead  Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+/// Requirements for a custom project, collected by the agent in the conversation.
+model ProjectBrief {
+  id           String   @id @default(cuid())
+  leadId       String   @unique
+  /// { purpose, users, features[], platforms[], integrations[], references[], budget, deadline, decisionMaker }
+  data         Json
+  /// 0-100: share of brief fields known
+  completeness Int      @default(0)
+  /// When the brief first had enough to scope (owner notified once)
+  completedAt  DateTime? @db.Timestamptz
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 }

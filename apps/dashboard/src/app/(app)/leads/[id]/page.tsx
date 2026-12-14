@@ -13,6 +13,7 @@ import { api, errorMessage } from '@/lib/api';
 import { ago, fmtDateTime, usd } from '@/lib/format';
 import { label, STAGES, stageTone, statusTone, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { BRIEF_FIELDS, briefText, DEMO_KIND_LABEL, type ProjectBriefData } from '@/lib/demos';
 
 interface Contact { id: string; fullName: string | null; title: string | null; email: string | null; emailStatus: string; phoneE164: string | null; consentStatus: string; consentSource: string | null; isDecisionMaker: boolean | null; source: string; sourceUrl: string | null }
 interface Lead {
@@ -44,6 +45,8 @@ interface Lead {
   evidence: { id: string; kind: string; title: string; snippet: string | null; sourceUrl: string | null; observedAt: string; confidence: number }[];
   matches: { id: string; fitScore: number; confidence: number; rationale: string; isPrimary: boolean; offering: { id: string; name: string } }[];
   notes: { id: string; body: string; createdAt: string; author: { id: string; name: string } | null }[];
+  demoLinks: { id: string; opens: number; firstOpenedAt: string | null; lastOpenedAt: string | null; createdAt: string; asset: { id: string; title: string; kind: string } }[];
+  projectBrief: { data: ProjectBriefData; completeness: number; completedAt: string | null; updatedAt: string } | null;
   agentRuns: { id: string; agent: string; status: string; task: string; costUsd: string; error: string | null; createdAt: string }[];
 }
 interface ScoreData {
@@ -426,6 +429,7 @@ function ActivityTab({ lead }: { lead: Lead }) {
             <Empty title="No meetings" />
           )}
         </Card>
+        <DemosAndBrief lead={lead} />
         <Card title="Agent activity" padded={false}>
           <ul>
             {lead.agentRuns.map((r) => (
@@ -580,6 +584,58 @@ export default function LeadPage() {
       {tab === 'audit' && <AuditTab lead={l} />}
       {tab === 'activity' && <ActivityTab lead={l} />}
       {stageOpen && <StageDialog lead={l} onClose={() => setStageOpen(false)} />}
+    </>
+  );
+}
+
+function DemosAndBrief({ lead }: { lead: Lead }) {
+  const toast = useToast();
+  const b = lead.projectBrief;
+  if (!lead.demoLinks.length && !b) return null;
+  return (
+    <>
+      {lead.demoLinks.length > 0 && (
+        <Card title="Demos sent" padded={false}>
+          <ul>
+            {lead.demoLinks.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 text-sm last:border-0">
+                <span className="truncate">{DEMO_KIND_LABEL[d.asset.kind] ?? d.asset.kind}: {d.asset.title}</span>
+                {d.opens > 0 ? <Badge tone="green">Opened {d.opens}x · {ago(d.lastOpenedAt)}</Badge> : <span className="text-xs text-fg-muted">Sent {ago(d.createdAt)}, not opened</span>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {b && (
+        <Card
+          title={<span className="flex items-center gap-2">Project brief <Badge tone={b.completedAt ? 'green' : 'gray'}>{b.completeness}% known</Badge></span>}
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(briefText(lead.company.name, b.data));
+                toast('Brief copied', 'ok');
+              }}
+            >
+              Copy brief
+            </Button>
+          }
+        >
+          <dl className="space-y-1.5 text-sm">
+            {BRIEF_FIELDS.map((f) => {
+              const v = b.data[f.key];
+              const text = Array.isArray(v) ? v.join(', ') : v;
+              return (
+                <div key={f.key} className="grid grid-cols-[9rem_1fr] gap-2">
+                  <dt className="text-fg-muted">{f.label}</dt>
+                  <dd className={text ? '' : 'text-fg-muted'}>{text || 'not known yet'}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </Card>
+      )}
     </>
   );
 }

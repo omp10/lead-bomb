@@ -1,5 +1,7 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { randomBytes } from 'node:crypto';
+import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
 import { checkGuardrails, classifyAutomated, isInternational, marketGuidance, detectOptOut, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
@@ -18,6 +20,8 @@ export interface ConversationDeps {
   outreachQueue: Queue;
   qualificationQueue: Queue;
   meetingQueue: Queue;
+  /** Public base URL for tracked demo links (API_PUBLIC_URL). */
+  env?: { API_PUBLIC_URL?: string };
 }
 
 const REPLY_DEBOUNCE_MS = 15_000;
@@ -245,7 +249,22 @@ export const replySchema = z.object({
   slotChoice: z.number().int().nullable(),
   /** Exact words from the prospect's message that choose the slot (empty when slotChoice is null). */
   choiceQuote: z.string(),
+  /** Ids from the demo list to share now (links are appended automatically); usually empty. */
+  demoIds: z.array(z.string()),
+  /** Custom-project requirements the prospect stated (null / empty when not stated). */
+  brief: z.object({
+    purpose: z.string().nullable(),
+    users: z.string().nullable(),
+    features: z.array(z.string()),
+    platforms: z.array(z.string()),
+    integrations: z.array(z.string()),
+    references: z.array(z.string()),
+    budget: z.string().nullable(),
+    deadline: z.string().nullable(),
+    decisionMaker: z.string().nullable(),
+  }),
 });
+const EMPTY_BRIEF: ReplyProposal['brief'] = { purpose: null, users: null, features: [], platforms: [], integrations: [], references: [], budget: null, deadline: null, decisionMaker: null };
 export type ReplyProposal = z.infer<typeof replySchema>;
 
 const REPLY_INSTRUCTIONS = `You are Appzeto's AI sales assistant replying in an ongoing conversation with a prospect. Appzeto (India) sells software products and builds websites and apps.
@@ -261,6 +280,8 @@ Reply rules:
 - Never claim a meeting is booked or confirmed.
 - Plain text, no markdown, no links, no signature (added automatically). Short: 30–150 words. Match their language and tone.
 - Leave reply empty for out-of-office messages and for opt-outs.
+- Demos: when the prospect asks for a demo, app link, video, brochure, examples or past work, or is clearly interested, put up to 2 ids from the demo list in demoIds and mention them in one short line ("I have added our demo video below"). Never write URLs; links are added automatically. Do not resend a demo already shared.
+- Custom projects: fill brief with requirements the prospect stated (what to build, users, features, platforms, integrations, reference apps, budget, deadline, decision maker). When a project brief is being collected, ask for ONE missing item per message, naturally.
 
 Classify intent. Extract facts the prospect stated, each with the exact quote from their latest message(s). confidence (0–1) = how sure you are the reply is correct and appropriate.`;
 
@@ -284,7 +305,7 @@ function mockReply(text: string): ReplyProposal {
   const t = text.toLowerCase();
   const pick = /(?:option|slot|number|#)\s*([1-5])\b|^\s*([1-5])\s*(?:[.)!]|works|is (?:fine|good|perfect)|please|$)/im.exec(text);
   if (pick) {
-    return { intent: 'slot_choice', reply: '[MOCK] Thanks!', confidence: 0.5, facts: [], escalate: { needed: false, reason: '' }, meetingInterest: true, slotChoice: Number(pick[1] ?? pick[2]), choiceQuote: pick[0].trim() };
+    return { intent: 'slot_choice', reply: '[MOCK] Thanks!', confidence: 0.5, facts: [], escalate: { needed: false, reason: '' }, meetingInterest: true, slotChoice: Number(pick[1] ?? pick[2]), choiceQuote: pick[0].trim(), demoIds: [], brief: EMPTY_BRIEF };
   }
   const intent: ReplyProposal['intent'] = /resched|move (?:the|our) (?:call|meeting)|another time|different time/.test(t)
     ? 'reschedule'
@@ -306,6 +327,8 @@ function mockReply(text: string): ReplyProposal {
     meetingInterest: intent === 'meeting_request' || intent === 'reschedule',
     slotChoice: null,
     choiceQuote: '',
+    demoIds: [],
+    brief: EMPTY_BRIEF,
   };
 }
 
@@ -346,7 +369,9 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
           campaign: { select: { id: true, agent: true } },
           company: { select: { name: true, industry: true, city: true, country: true, website: true } },
           score: { select: { total: true, temperature: true } },
-          matches: { where: { isPrimary: true }, include: { offering: { select: { name: true, summary: true } } } },
+          matches: { where: { isPrimary: true }, include: { offering: { select: { name: true, summary: true, slug: true } } } },
+          projectBrief: true,
+          demoLinks: { select: { assetId: true, token: true } },
           facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 15 },
         },
       },
@@ -388,6 +413,16 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const chunks = knowledge.ok ? (knowledge.output as { title: string; kind: string; content: string }[]) : [];
   const approvedText = [lead.matches[0] ? `${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '', ...chunks.map((c) => c.content), lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'objections']) : ''].join('\n');
 
+  // ── Demos this agent may share, and the custom-project brief so far ──
+  const wanted = new Set([...(lead.campaign?.agent?.offeringSlugs ?? []), ...lead.matches.map((m) => m.offering.slug)]);
+  const desk = isInternational(lead.company.country) ? 'INTERNATIONAL' : 'INDIA';
+  const demos = (await prisma.demoAsset.findMany({ where: { isActive: true, desk: { in: ['ALL', desk] } }, orderBy: { sortOrder: 'asc' }, take: 40 }))
+    .filter((d) => !d.offeringSlugs.length || d.offeringSlugs.some((s) => wanted.has(s)))
+    .slice(0, 10);
+  const sentAssets = new Set(lead.demoLinks.map((l) => l.assetId));
+  const brief = (lead.projectBrief?.data ?? {}) as ProjectBriefData;
+  const collectingBrief = lead.campaign?.agent?.key === 'custom_projects' || briefHasContent(brief);
+
   const open = await openProposal(prisma, conversationId);
   const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
   const input = [
@@ -397,6 +432,12 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     marketGuidance(lead.company.country),
     lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'questions', 'objections']) : '',
     lead.matches[0] ? `Offering discussed: ${lead.matches[0].offering.name}: ${lead.matches[0].offering.summary}` : '',
+    demos.length
+      ? `Demo list (share by id; already shared ones are marked):\n${demos.map((d) => `- ${d.id}: ${DEMO_KIND_LABEL[d.kind] ?? d.kind} "${d.title}": ${d.description}${d.clientName ? ` Client: ${d.clientName}.` : ''}${d.result ? ` Result: ${d.result}.` : ''}${sentAssets.has(d.id) ? ' (already shared)' : ''}`).join('\n')}`
+      : 'No demos are available to share; offer a call instead.',
+    collectingBrief
+      ? `Project brief being collected. Known: ${BRIEF_FIELDS.filter((f) => !briefMissing(brief).includes(f)).map((f) => `${f.label}: ${JSON.stringify(brief[f.key])}`).join('; ') || 'nothing yet'}. Still missing: ${briefMissing(brief).map((f) => f.label).join(', ') || 'nothing'}.`
+      : '',
     lead.facts.length ? `Known facts:\n${lead.facts.map((f) => `- ${f.key}: ${f.value}`).join('\n')}` : '',
     fresh.summary ? `Earlier conversation (summary):\n${fresh.summary}` : '',
     `Recent messages:\n${history.map((m) => (m.direction === 'INBOUND' ? `PROSPECT: ${wrapUntrusted(m.body, { source: 'prospect message', maxChars: 3_000 })}` : `US: ${m.body.slice(0, 1_500)}`)).join('\n\n')}`,
@@ -426,6 +467,23 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
       data: facts.map((f) => ({ leadId: lead.id, key: f.key, value: f.value.slice(0, 500), confidence: 0.9, isVerified: true, sourceMessageId: latestInbound.id })),
     });
     await enqueueQualification(deps.qualificationQueue, lead.id, 'new facts from conversation');
+  }
+
+  // ── Custom-project brief: merge what they stated; tell the owner once it is enough to scope ──
+  if (!res.isMock && briefHasContent(proposal.brief)) {
+    const merged = mergeBrief(brief, proposal.brief);
+    const wasReady = Boolean(lead.projectBrief?.completedAt);
+    const nowReady = briefReady(merged);
+    const data = { data: merged as Prisma.InputJsonValue, completeness: briefCompleteness(merged), ...(nowReady && !wasReady ? { completedAt: new Date() } : {}) };
+    await prisma.projectBrief.upsert({ where: { leadId: lead.id }, create: { leadId: lead.id, ...data }, update: data });
+    if (nowReady && !wasReady) {
+      await notifyLeadOwners(prisma, lead.id, {
+        type: 'lead.brief_ready',
+        title: `${lead.company.name}: project brief ready`,
+        body: `${merged.purpose ?? 'Custom project'}. ${merged.features?.length ?? 0} features, budget ${merged.budget ?? 'unknown'}, launch ${merged.deadline ?? 'unknown'}.`,
+        link: `/leads/${lead.id}`,
+      });
+    }
   }
 
   // ── Intents handled without a reply ──
@@ -475,6 +533,15 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const wantsMeeting = proposal.meetingInterest || ['meeting_request', 'reschedule', 'slot_choice'].includes(proposal.intent);
   let meetingProposal: { slots: { start: string; end: string }[]; timezone: string } | undefined;
   let replyBody = proposal.reply.trim() || 'Happy to find a time for a short call.';
+  // Demo links are added by us (never written by the AI): tracked, one per asset per lead.
+  const base = deps.env?.API_PUBLIC_URL?.replace(/\/+$/, '');
+  const chosen = base ? [...new Set(proposal.demoIds)].map((id) => demos.find((d) => d.id === id)).filter((d): d is NonNullable<typeof d> => Boolean(d)).slice(0, 2) : [];
+  for (const d of chosen) {
+    const existing = lead.demoLinks.find((l) => l.assetId === d.id);
+    const token = existing?.token ?? randomBytes(18).toString('base64url');
+    if (!existing) await prisma.demoLink.create({ data: { token, assetId: d.id, leadId: lead.id, conversationId } });
+    replyBody += `\n\n${DEMO_KIND_LABEL[d.kind] ?? 'Demo'}: ${d.title}\n${base}/api/v1/d/${token}`;
+  }
   if (wantsMeeting && !reasons.length) {
     const cfg = await deps.ai.settings.get('meetings.config');
     const slots = await availableSlots(deps, cfg);

@@ -195,6 +195,8 @@ export class LeadsService {
         matches: { include: { offering: { select: { id: true, name: true, slug: true } } }, orderBy: { fitScore: 'desc' } },
         score: true,
         notes: { include: { author: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' } },
+        demoLinks: { include: { asset: { select: { id: true, title: true, kind: true } } }, orderBy: { createdAt: 'desc' }, take: 20 },
+        projectBrief: true,
         agentRuns: { orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, agent: true, status: true, task: true, costUsd: true, error: true, createdAt: true } },
       },
     });

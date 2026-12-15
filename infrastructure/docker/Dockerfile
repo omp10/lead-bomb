@@ -10,6 +10,7 @@ ARG NODE_IMAGE=node:24-bookworm-slim
 # ── base: Node + pnpm (version pinned by package.json "packageManager") ──────
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm \
+    COREPACK_HOME=/corepack \
     PATH=/pnpm:$PATH \
     CI=true \
     NEXT_TELEMETRY_DISABLED=1
@@ -36,6 +37,8 @@ RUN DATABASE_URL=postgresql://build:build@localhost:5432/build pnpm generate \
 # ── tools: one-off jobs (prisma migrate deploy, seed). Has dev dependencies. ─
 FROM build AS tools
 ENV NODE_ENV=production
+# pnpm was downloaded during the build: migrations and restores must not need the npm registry.
+RUN chmod -R a+rX /corepack
 USER node
 CMD ["pnpm", "db:deploy"]
 

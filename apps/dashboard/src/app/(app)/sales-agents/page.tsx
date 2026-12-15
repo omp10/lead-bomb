@@ -164,7 +164,7 @@ export default function SalesAgentsPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {a.campaigns.map((c) => (
                           <Link key={c.id} href={`/campaigns/${c.id}`} className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs hover:bg-muted">
-                            {c.market?.flag} {c.cities.slice(0, 3).join(', ') || c.countries[0]}
+                            {c.market?.flag} {c.cities.slice(0, 3).join(', ') || c.countries[0]}{c.cities.length > 3 && ` +${c.cities.length - 3} more`}
                             <Badge tone={statusTone(c.status)}>{label(c.status)}</Badge>
                           </Link>
                         ))}

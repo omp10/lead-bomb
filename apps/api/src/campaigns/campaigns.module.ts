@@ -33,7 +33,7 @@ const campaignSchema = z.object({
   agentId: z.string().max(40).nullish(),
   industries: z.array(z.string().max(80)).max(30).default([]),
   countries: z.array(z.string().max(60)).max(20).default([]),
-  cities: z.array(z.string().max(60)).max(50).default([]),
+  cities: z.array(z.string().max(60)).max(100).default([]),
   discoverySources: z.array(z.enum(SOURCES)).default(['BRAVE_SEARCH', 'GOOGLE_PLACES']),
   channels: z.array(z.enum(CHANNELS)).default(['EMAIL']),
   dailyResearchLimit: z.number().int().min(0).max(500).default(25),

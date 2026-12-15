@@ -178,3 +178,18 @@ export function playbookBrief(a: Pick<SalesAgentPlaybook, 'name' | 'targetProfil
   }
   return lines.join('\n');
 }
+
+/**
+ * The cities to search now: those never searched first, then the ones that waited longest.
+ * `recent` is the text of earlier searches, newest first. `seed` starts each campaign at a
+ * different point in the list, so agents sharing a list spread over the country.
+ */
+export function nextCities(cities: string[], recent: string[], n: number, seed = ''): string[] {
+  const start = cities.length ? [...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % cities.length : 0;
+  const past = recent.map((t) => t.toLowerCase());
+  return [...cities.slice(start), ...cities.slice(0, start)]
+    .map((city) => ({ city, last: past.findIndex((t) => t.includes(city.toLowerCase())) }))
+    .sort((a, b) => (a.last === -1 ? Infinity : a.last) === (b.last === -1 ? Infinity : b.last) ? 0 : (b.last === -1 ? Infinity : b.last) - (a.last === -1 ? Infinity : a.last))
+    .slice(0, n)
+    .map((x) => x.city);
+}

@@ -51,7 +51,7 @@ export default function CampaignsPage() {
                   </td>
                   <td><Badge tone={statusTone(c.status)}>{label(c.status)}</Badge></td>
                   <td className="tabular-nums">{c._count.leads}</td>
-                  <td className="hidden text-xs text-fg-muted md:table-cell">{[c.industries.join(', '), c.cities.join(', ')].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="hidden text-xs text-fg-muted md:table-cell">{[c.industries.join(', '), c.cities.slice(0, 5).join(', ') + (c.cities.length > 5 ? ` +${c.cities.length - 5} more` : '')].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="hidden text-xs text-fg-muted lg:table-cell">{usd(c.dailyBudgetUsd)}/day · {usd(c.monthlyBudgetUsd)}/month</td>
                 </tr>
               ))}

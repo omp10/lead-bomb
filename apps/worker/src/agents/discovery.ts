@@ -2,7 +2,7 @@ import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzet
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult, type InstagramClient, instagramUsername, profileSnippet } from '@appzeto/integrations';
 import { agentEnabledFor } from '@appzeto/database';
-import { companyDedupeKey, companyHosts, competitorType, countrySpellings, excludedBusiness, EXPANSION_WORDING, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain, withoutCompetitorSearches } from '@appzeto/shared';
+import { companyDedupeKey, companyHosts, competitorType, countrySpellings, excludedBusiness, EXPANSION_WORDING, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, nextCities, playbookBrief, playbookQueries, registrableDomain, withoutCompetitorSearches } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -128,7 +128,6 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   const us = await ai.settings.get('company.profile');
   const buyers = (xs: string[]) => withoutCompetitorSearches(xs, (x) => x, us.competitors);
   const industries = buyers(campaign.industries.length ? campaign.industries : (agent?.industries ?? []));
-  const templates = agent ? buyers(playbookQueries(agent.searchQueries, (campaign.cities.length ? campaign.cities : [null]).map((city) => ({ city, country: campaign.countries[0] ?? null })))) : [];
 
   const startOfDay = new Date(new Date().setUTCHours(0, 0, 0, 0));
   const createdToday = await prisma.lead.count({ where: { campaignId, createdAt: { gte: startOfDay } } });
@@ -160,14 +159,17 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
 
   const ownHosts = companyHosts(us);
 
-  // 1. Plan queries, avoiding recent ones.
+  // 1. Plan queries: the cities that waited longest, avoiding searches already made.
   const recentRuns = await prisma.agentRun.findMany({
     where: { agent: 'DISCOVERY', campaignId, status: 'SUCCEEDED' },
     orderBy: { createdAt: 'desc' },
-    take: 5,
+    take: 400,
     select: { output: true },
   });
-  const recentQueries = recentRuns.flatMap((r) => ((r.output as { queries?: string[] } | null)?.queries ?? []));
+  const past = recentRuns.map((r) => r.output as { queries?: string[]; cities?: string[] } | null).filter((x) => x?.queries?.length);
+  const cities = nextCities(campaign.cities, past.map((p) => [...p!.queries!, ...(p!.cities ?? [])].join('; ')), cfg.queriesPerRun, campaignId);
+  const recentQueries = past.flatMap((p) => p!.queries!).filter((q) => !cities.length || cities.some((c) => q.toLowerCase().includes(c.toLowerCase())));
+  const templates = agent ? buyers(playbookQueries(agent.searchQueries, (cities.length ? cities : [null]).map((city) => ({ city, country: campaign.countries[0] ?? null })))) : [];
   const offerings = campaign.offerings.map((o) => `${o.offering.name}: ${o.offering.summary} Signals: ${o.offering.idealCustomerHints.join('; ')}`);
 
   const planned = await ai.structured({
@@ -178,7 +180,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
       `Offerings to sell:\n${offerings.join('\n') || 'anything we sell'}`,
       agent ? `${playbookBrief(agent, ['target', 'signals'])}\nExample searches from the playbook (reuse or vary them): ${templates.slice(0, 12).join('; ')}` : '',
       `Industries: ${industries.join(', ') || 'any'}`,
-      `Countries: ${campaign.countries.join(', ') || 'any'}; Cities: ${campaign.cities.join(', ') || 'any'}`,
+      `Countries: ${campaign.countries.join(', ') || 'any'}; Cities for this run (search only these, one query each): ${cities.join(', ') || 'any'}`,
       `Allowed query kinds: ${[...kinds].join(', ')}`,
       `Write ${cfg.queriesPerRun} queries. Recent queries to avoid:\n${recentQueries.slice(0, 20).join('\n') || '(none)'}`,
     ].filter(Boolean).join('\n\n'),
@@ -186,7 +188,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     schemaName: 'discovery_queries',
     maxOutputTokens: 800,
     context: { agentRunId, campaignId },
-    mock: () => mockQueries({ ...campaign, industries }, offerings, cfg.queriesPerRun, kinds, recentQueries, templates),
+    mock: () => mockQueries({ ...campaign, cities, industries }, offerings, cfg.queriesPerRun, kinds, recentQueries, templates),
   });
   const queries = withoutCompetitorSearches(planned.data.queries, (q) => q.query, us.competitors).filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
 
@@ -341,6 +343,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
 
   const summary = {
     queries: queries.map((q) => q.query),
+    cities,
     results: raw.length,
     filteredByRules: filtered,
     competitorsSkipped: competitors,

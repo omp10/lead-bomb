@@ -65,7 +65,7 @@ Never state prices, guarantees, client names or figures that were not given.`;
 
 const campaignSchema = z.object({
   country: z.string().trim().min(2).max(60),
-  cities: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
+  cities: z.array(z.string().trim().min(1).max(60)).min(1).max(100),
   dailyResearchLimit: z.number().int().min(1).max(200).default(20),
   dailyOutreachLimit: z.number().int().min(0).max(100).default(10),
 });

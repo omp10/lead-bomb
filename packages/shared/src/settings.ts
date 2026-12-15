@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COMPANY_DEFAULT, companyProfileSchema } from './company';
 import { DESKS_DEFAULT, desksConfigSchema } from './desks';
 import { TESTS_DEFAULT, testsConfigSchema } from './ab-tests';
 import { ALERTS_DEFAULT, alertsConfigSchema, SIGNALS_DEFAULT, signalsConfigSchema } from './signals';
@@ -142,6 +143,16 @@ export const qualificationConfigSchema = z.object({
 });
 
 export const SETTINGS = {
+  /** The company this installation sells for (Setup → Company). */
+  'company.profile': {
+    schema: companyProfileSchema,
+    default: COMPANY_DEFAULT,
+  },
+  /** Adds Appzeto's products and the six built-in sales agents when missing. Off for other companies. */
+  'company.starterContent': {
+    schema: z.boolean(),
+    default: true as boolean,
+  },
   'qualification.config': {
     schema: qualificationConfigSchema,
     default: {

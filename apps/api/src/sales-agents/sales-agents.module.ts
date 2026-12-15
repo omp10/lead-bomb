@@ -1,10 +1,12 @@
-import { Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
+import type { AiService } from '@appzeto/ai';
+import { Body, ConflictException, Controller, Get, Inject, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { Prisma } from '@appzeto/database';
 import { HOME_COUNTRY, isInternational, marketFor, MARKETS, PERMISSIONS } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
+import { AI_SERVICE } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
 
 /**
@@ -34,6 +36,33 @@ const updateSchema = z
   })
   .partial();
 
+const createSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  targetProfile: z.string().trim().min(10).max(1_500),
+  openingAngle: z.string().trim().min(10).max(600),
+  industries: lines(30, 80).min(1),
+  offeringSlugs: lines(10, 80),
+});
+
+/** What the AI adds to the answers the user gave. */
+const draftSchema = z.object({
+  description: z.string(),
+  searchQueries: z.array(z.string()),
+  buyingSignals: z.array(z.string()),
+  disqualifiers: z.array(z.string()),
+  painPoints: z.array(z.string()),
+  qualifyingQuestions: z.array(z.string()),
+});
+const DRAFT_INSTRUCTIONS = `You prepare a sales playbook for {{company}}, {{about}}.
+From the target customers, opening angle and products given, write:
+- description: one sentence on who this agent sells to and why.
+- searchQueries: 6 short Google-style searches that find such businesses, each containing the literal text {city}.
+- buyingSignals: 5 pieces of public evidence that a business needs this now.
+- disqualifiers: 3 kinds of business to drop.
+- painPoints: 4 problems this solves.
+- qualifyingQuestions: 5 short questions, one thing each, ending with budget and timing.
+Never state prices, guarantees, client names or figures that were not given.`;
+
 const campaignSchema = z.object({
   country: z.string().trim().min(2).max(60),
   cities: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
@@ -62,6 +91,7 @@ export class SalesAgentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Inject(AI_SERVICE) private readonly ai: AiService,
   ) {}
 
   async list() {
@@ -89,6 +119,70 @@ export class SalesAgentsService {
     const agent = await this.prisma.db.salesAgent.findUnique({ where: { key } });
     if (!agent) throw new NotFoundException('Sales agent not found');
     return agent;
+  }
+
+  /** Starts a new vertical from a few answers; the AI fills in the rest of the playbook for review. */
+  async create(input: z.infer<typeof createSchema>, user: AuthUser) {
+    const key = input.name.toLowerCase().replace(/ agent$/, '').normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+    if (!key) throw new ConflictException('Use a name with English letters or numbers');
+    if (await this.prisma.db.salesAgent.findUnique({ where: { key } })) throw new ConflictException('An agent with this name already exists');
+    const offerings = await this.prisma.db.offering.findMany({ where: { slug: { in: input.offeringSlugs } }, select: { name: true, summary: true } });
+    if (offerings.length !== new Set(input.offeringSlugs).size) throw new ConflictException('Unknown offering in the list');
+    const basic = {
+      description: input.targetProfile.slice(0, 500),
+      searchQueries: input.industries.slice(0, 10).map((i) => `${i} in {city}`),
+      buyingSignals: [] as string[],
+      disqualifiers: [] as string[],
+      painPoints: [] as string[],
+      qualifyingQuestions: [] as string[],
+    };
+    let draft = basic;
+    let drafted = false;
+    if (!this.ai.isMock) {
+      try {
+        const r = await this.ai.structured({
+          route: 'standard',
+          operation: 'sales_agent.draft',
+          instructions: DRAFT_INSTRUCTIONS,
+          input: `Agent: ${input.name}\nTarget customers: ${input.targetProfile}\nBusiness types: ${input.industries.join(', ')}\nOpening angle: ${input.openingAngle}\nProducts:\n${offerings.map((o) => `- ${o.name}: ${o.summary}`).join('\n') || '(none chosen)'}`,
+          schema: draftSchema,
+          schemaName: 'sales_playbook',
+          maxOutputTokens: 1_200,
+        });
+        const clip = (xs: string[], n: number, len = 300) => xs.map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n);
+        const searches = clip(r.data.searchQueries, 20, 120).filter((q) => q.includes('{city}'));
+        draft = {
+          description: r.data.description.trim().slice(0, 500) || basic.description,
+          searchQueries: searches.length ? searches : basic.searchQueries,
+          buyingSignals: clip(r.data.buyingSignals, 10),
+          disqualifiers: clip(r.data.disqualifiers, 10),
+          painPoints: clip(r.data.painPoints, 10),
+          qualifyingQuestions: clip(r.data.qualifyingQuestions, 10),
+        };
+        drafted = true;
+      } catch {
+        // Budget reached or the provider failed: the agent is still created and can be completed by hand.
+      }
+    }
+    const last = await this.prisma.db.salesAgent.aggregate({ _max: { sortOrder: true } });
+    const agent = await this.prisma.db.salesAgent.create({
+      data: {
+        ...draft,
+        key,
+        name: input.name,
+        targetProfile: input.targetProfile,
+        openingAngle: input.openingAngle,
+        industries: input.industries,
+        offeringSlugs: input.offeringSlugs,
+        objections: [],
+        tone: null,
+        enabledIndia: true,
+        enabledInternational: false,
+        sortOrder: (last._max.sortOrder ?? 0) + 10,
+      },
+    });
+    await this.audit.record({ actorUserId: user.id, action: 'sales_agent.create', entityType: 'SalesAgent', entityId: agent.id, metadata: { key, drafted } });
+    return { key, drafted };
   }
 
   async update(key: string, input: z.infer<typeof updateSchema>, user: AuthUser) {
@@ -141,6 +235,12 @@ export class SalesAgentsController {
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
   list() {
     return this.agents.list();
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_MANAGE)
+  create(@Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>, @CurrentUser() user: AuthUser) {
+    return this.agents.create(body, user);
   }
 
   @Get(':key')

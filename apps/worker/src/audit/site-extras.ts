@@ -1,5 +1,5 @@
 import { MOCK_SITES } from '@appzeto/integrations';
-import { registrableDomain, safeFetch } from '@appzeto/shared';
+import { BOT_NAME, registrableDomain, safeFetch } from '@appzeto/shared';
 import robotsParser from 'robots-parser';
 import type { FixtureResolver } from '../browser/pool';
 import type { SiteExtras } from './checks';
@@ -75,7 +75,7 @@ export async function collectSiteExtras(
       if (!/^https?:$/.test(u.protocol) || registrableDomain(u.hostname) !== domain) continue;
       if (/\.(pdf|jpe?g|png|gif|webp|svg|zip|mp4)(\?|$)/i.test(u.pathname)) continue;
       u.hash = '';
-      if (!internal.has(u.toString()) && robots.robots.isAllowed(u.toString(), 'AppzetoBot') !== false) internal.set(u.toString(), l.foundOn);
+      if (!internal.has(u.toString()) && robots.robots.isAllowed(u.toString(), BOT_NAME) !== false) internal.set(u.toString(), l.foundOn);
     } catch {
       /* malformed */
     }

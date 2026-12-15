@@ -16,8 +16,8 @@ export const knowledgeAnswerSchema = z.object({
 });
 export type KnowledgeAnswer = z.infer<typeof knowledgeAnswerSchema>;
 
-const INSTRUCTIONS = `You answer questions about Appzeto's products and services for the Appzeto sales team.
-Use ONLY the numbered knowledge passages provided. They are Appzeto's approved information.
+const INSTRUCTIONS = `You answer questions about {{company}}'s products and services for its sales team. {{company}} is {{about}}.
+Use ONLY the numbered knowledge passages provided. They are {{company}}'s approved information.
 Rules:
 - If the passages do not contain the answer, say so plainly and set grounded=false and needsHuman=true.
 - Never invent prices, discounts, delivery timelines, guarantees, client names, statistics or features.

@@ -19,8 +19,8 @@ const GROUPS: { title: string; keys: { key: string; help: string }[] }[] = [
     title: 'Budget and AI',
     keys: [
       { key: 'budget.global', help: 'Hard daily and monthly spending limits in USD across all AI and paid APIs, and the alert threshold (0–1). Work stops when a limit is reached.' },
-      { key: 'ai.modelRouting', help: 'Which OpenAI model each kind of task uses (background, standard, complex) and the embedding model. Use only model ids that exist in your OpenAI account.' },
-      { key: 'ai.modelPricing', help: 'USD per million tokens for each model, used to estimate costs. Check against the OpenAI pricing page.' },
+      { key: 'ai.modelRouting', help: 'Which model each kind of task uses (background, standard, complex) and the embedding model. Claude models start with "anthropic:", Gemini with "gemini:"; OpenAI has no prefix. Each provider used needs its key on the server.' },
+      { key: 'ai.modelPricing', help: 'USD per million tokens for each model, used to estimate costs. Check against each provider’s pricing page.' },
       { key: 'agents.limits', help: 'Safety limits per agent run: steps, tool calls, tokens, pages per site, timeouts and cache days.' },
     ],
   },

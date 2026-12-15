@@ -39,7 +39,7 @@ export const DEFAULT_MEETINGS_CONFIG: MeetingsConfig = {
   workingHours: { timezone: 'Asia/Kolkata', days: [1, 2, 3, 4, 5], startHour: 11, endHour: 18 },
   defaultProspectTimezone: 'Asia/Kolkata',
   calendarId: 'primary',
-  titleTemplate: 'Appzeto × {company}: intro call',
+  titleTemplate: '{us} × {company}: intro call',
   reminderHoursBefore: [24, 1],
   requireApprovalToBook: false,
   preferDifferentDays: true,
@@ -141,6 +141,6 @@ export function formatSlotList(slots: Interval[], timeZone: string): string {
 /** True when two intervals overlap. */
 export const overlaps = (a: Interval, b: Interval) => a.start < b.end && a.end > b.start;
 
-export function renderTitle(template: string, company: string): string {
-  return template.replace(/\{company\}/g, company).slice(0, 200);
+export function renderTitle(template: string, company: string, us = ''): string {
+  return template.replaceAll('{us}', () => us).replaceAll('{company}', () => company).slice(0, 200);
 }

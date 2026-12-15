@@ -38,8 +38,11 @@ export async function ingestEnquiry(db: PrismaClient, enquiryId: string) {
     return { skipped: 'no contact details' };
   }
   const cfg = await enquiriesConfig(db);
-  const agentKey = routeEnquiry([e.product, e.message].filter(Boolean).join(' '), cfg.routing, cfg.fallbackAgentKey);
-  const agent = agentKey ? await db.salesAgent.findUnique({ where: { key: agentKey } }) : null;
+  // Agents made in the panel have no routing rule yet: their name and business types serve as keywords.
+  const agents = await db.salesAgent.findMany({ orderBy: { sortOrder: 'asc' } });
+  const rules = agents.map((a) => cfg.routing.find((r) => r.agentKey === a.key) ?? { agentKey: a.key, keywords: [a.name.replace(/ agent$/i, ''), ...a.industries] });
+  const agentKey = routeEnquiry([e.product, e.message].filter(Boolean).join(' '), rules, cfg.fallbackAgentKey);
+  const agent = agents.find((a) => a.key === agentKey) ?? (agents.length === 1 ? agents[0]! : null);
   const country = e.country || 'India';
   const campaigns = agent ? await db.campaign.findMany({ where: { agentId: agent.id, status: { in: ['ACTIVE', 'PAUSED'] } }, orderBy: { createdAt: 'asc' } }) : [];
   const sameCountry = campaigns.filter((c) => c.countries.some((x) => x.toLowerCase() === country.toLowerCase()));

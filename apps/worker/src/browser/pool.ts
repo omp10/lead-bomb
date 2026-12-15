@@ -1,11 +1,11 @@
 import { lookup } from 'node:dns/promises';
 import { type Browser, type BrowserContext, chromium } from 'playwright';
-import { assertSafeUrl, isPublicIp } from '@appzeto/shared';
+import { BOT_INFO_URL, BOT_NAME, assertSafeUrl, isPublicIp } from '@appzeto/shared';
 import type { Logger } from 'pino';
 
 /** Honest user agent: identifies the bot. No fingerprint spoofing or evasion (by design). */
 export const BOT_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 AppzetoBot/0.1 (+https://appzeto.com)';
+  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 ${BOT_NAME}/0.1 (+${BOT_INFO_URL})`;
 
 export interface DeviceProfile {
   viewport: { width: number; height: number };

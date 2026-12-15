@@ -163,7 +163,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
           unsubscribeUrl: unsub,
           aiWritten: isAi,
         });
-        const subject = conv.subject ?? 'Hello from Appzeto';
+        const subject = conv.subject ?? `Hello from ${policy.senderName}`;
         const result = await emailChannel.send({
           to: contact.email!,
           toName: contact.fullName,
@@ -184,7 +184,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
       } else {
         const firstAi = (await prisma.message.count({ where: { conversationId: conv.id, authorType: 'AI', status: { in: ['SENT', 'DELIVERED', 'READ'] } } })) === 0;
         const r = inWhatsAppServiceWindow(conv.lastInboundAt)
-          ? await waChannel!.sendText(contact.phoneE164!, composeWhatsApp(msg.body, isAi, firstAi))
+          ? await waChannel!.sendText(contact.phoneE164!, composeWhatsApp(msg.body, isAi, firstAi, (await deps.ai.settings.get('company.profile')).name))
           : await waChannel!.sendTemplate(contact.phoneE164!, policy.whatsappTemplate!.name, policy.whatsappTemplate!.language, [contact.fullName ?? 'there']);
         externalId = r.externalId;
         threadId = contact.phoneE164;

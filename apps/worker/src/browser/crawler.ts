@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import robotsParser from 'robots-parser';
 import { extractReadableText } from '@appzeto/ai';
-import { registrableDomain } from '@appzeto/shared';
+import { BOT_NAME, registrableDomain } from '@appzeto/shared';
 import type { PageLink, SiteFetcher } from './fetchers';
 
 export interface CrawledPage {
@@ -77,7 +77,7 @@ export async function crawlSite(fetcher: SiteFetcher, startUrl: string, opts: Cr
     result.errors.push({ url: `${start.origin}/robots.txt`, error: `robots.txt unavailable, not crawling: ${(err as Error).message}` });
     return result;
   }
-  const allowed = (url: string) => robots?.isAllowed(url, 'AppzetoBot') !== false;
+  const allowed = (url: string) => robots?.isAllowed(url, BOT_NAME) !== false;
 
   const visited = new Set<string>();
   const queue: { url: string; priority: number }[] = [{ url: start.toString(), priority: 100 }];

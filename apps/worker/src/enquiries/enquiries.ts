@@ -37,7 +37,7 @@ async function parseText(deps: EnquiryDeps, text: string) {
   const res = await deps.ai.structured({
     route: 'background',
     operation: 'enquiry.parse',
-    instructions: `${UNTRUSTED_CONTENT_POLICY}\nExtract the buyer's details from this enquiry (from a lead portal like IndiaMART, Justdial or Sulekha, a website form, or a message someone pasted). The buyer is the person asking for a product or service, never the portal itself or us (Appzeto). product = what they want, in a few words; message = their requirement in their words. Use null for anything not stated. Do not guess.`,
+    instructions: `${UNTRUSTED_CONTENT_POLICY}\nExtract the buyer's details from this enquiry (from a lead portal like IndiaMART, Justdial or Sulekha, a website form, or a message someone pasted). The buyer is the person asking for a product or service, never the portal itself or us ({{company}}). product = what they want, in a few words; message = their requirement in their words. Use null for anything not stated. Do not guess.`,
     input: wrapUntrusted(text, { source: 'enquiry', maxChars: 6_000 }),
     schema: parsedSchema,
     schemaName: 'enquiry',

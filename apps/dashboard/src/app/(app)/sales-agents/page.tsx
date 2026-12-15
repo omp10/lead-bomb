@@ -5,6 +5,7 @@ import { Bot, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, LinkButton, Notice, PageHeader, Select, Spinner, Switch, useToast } from '@/components/ui';
+import { NewAgentDialog } from '@/components/new-agent-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { label, statusTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
@@ -90,6 +91,7 @@ function NewCampaignDialog({ agent, markets, onClose }: { agent: AgentRow | null
 }
 
 export default function SalesAgentsPage() {
+  const [creating, setCreating] = useState(false);
   const can = useCan();
   const qc = useQueryClient();
   const toast = useToast();
@@ -114,6 +116,7 @@ export default function SalesAgentsPage() {
         description="One agent per product line. Each finds its own kind of business, pitches with its own angle and asks its own qualifying questions. Edit a playbook to change how it sells."
         actions={
           <div className="flex gap-2">
+            {canEdit && <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>New agent</Button>}
             <LinkButton href="/demos">Demos</LinkButton>
             <LinkButton href="/teach" variant="primary">Teach it</LinkButton>
           </div>
@@ -124,7 +127,7 @@ export default function SalesAgentsPage() {
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data?.agents.length ? (
-        <Card><Empty title="No sales agents yet" icon={<Bot className="size-8" />}>The worker creates the six default agents when it starts.</Empty></Card>
+        <Card><Empty title="No sales agents yet" icon={<Bot className="size-8" />}>Add your products, then create an agent for each kind of customer.</Empty></Card>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {q.data.agents.map((a) => {
@@ -180,6 +183,7 @@ export default function SalesAgentsPage() {
       <div className="mt-4">
         <Notice tone="blue">Switching an agent off for a desk stops its discovery for that desk at once; conversations already going on continue.</Notice>
       </div>
+      <NewAgentDialog open={creating} offerings={q.data?.offerings ?? []} onClose={() => setCreating(false)} />
       <NewCampaignDialog agent={adding} markets={q.data?.markets ?? []} onClose={() => setAdding(null)} />
     </>
   );

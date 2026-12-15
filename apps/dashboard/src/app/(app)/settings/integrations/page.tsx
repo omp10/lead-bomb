@@ -45,7 +45,7 @@ function IntegrationsInner() {
 
   return (
     <>
-      <PageHeader title="Integrations" description="Credentials are encrypted at rest. API keys for OpenAI, search and WhatsApp are set in the server environment, not here." />
+      <PageHeader title="Integrations" description="Credentials are encrypted at rest. API keys for the AI, Google sign-in, search and WhatsApp are set on the server, not here." />
       {channels.mockMode && <div className="mb-4"><Notice>Channels are in mock mode (CHANNELS_MOCK=true): nothing is really sent or booked, and every such item is labelled “Mock” in the dashboard.</Notice></div>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Channels in use">

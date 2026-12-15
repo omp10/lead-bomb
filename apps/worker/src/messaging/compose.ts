@@ -38,7 +38,7 @@ export function composeEmail(body: string, f: FooterInput): { text: string; html
 }
 
 /** First AI message in a WhatsApp chat says it is an AI; later ones do not repeat it. */
-export function composeWhatsApp(body: string, aiWritten: boolean, firstAiMessageInChat: boolean): string {
-  const prefix = aiWritten && firstAiMessageInChat ? "Hi! I'm Appzeto's AI assistant (a person can join any time). " : '';
+export function composeWhatsApp(body: string, aiWritten: boolean, firstAiMessageInChat: boolean, companyName: string): string {
+  const prefix = aiWritten && firstAiMessageInChat ? `Hi! I'm ${companyName}'s AI assistant (a person can join any time). ` : '';
   return `${prefix}${body.trim()}`.slice(0, 4_000);
 }

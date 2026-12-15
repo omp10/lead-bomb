@@ -14,6 +14,8 @@ export interface ReportFinding {
 }
 
 export interface ReportData {
+  /** Our own company, shown as the author. */
+  preparedBy: string;
   companyName: string;
   url: string;
   auditedAt: Date;
@@ -60,7 +62,7 @@ export function renderReportHtml(r: ReportData): string {
       <p><strong>What we found:</strong> ${esc(f.evidence)}</p>
       <p><strong>Why it matters:</strong> ${esc(f.businessImpact)}</p>
       <p><strong>Recommendation:</strong> ${esc(f.recommendation)}</p>
-      ${f.offeringName ? `<p class="offer">Appzeto can help with: ${esc(f.offeringName)}</p>` : ''}
+      ${f.offeringName ? `<p class="offer">${esc(r.preparedBy)} can help with: ${esc(f.offeringName)}</p>` : ''}
       ${f.sourceUrl ? `<p class="src">Page: ${esc(f.sourceUrl)}</p>` : ''}
     </article>`;
 
@@ -90,7 +92,7 @@ export function renderReportHtml(r: ReportData): string {
 </style></head>
 <body>
   <h1>Website review: ${esc(r.companyName)}</h1>
-  <div class="muted">${esc(r.url)} · reviewed ${esc(r.auditedAt.toISOString().slice(0, 16).replace('T', ' '))} UTC · prepared by Appzeto</div>
+  <div class="muted">${esc(r.url)} · reviewed ${esc(r.auditedAt.toISOString().slice(0, 16).replace('T', ' '))} UTC · prepared by ${esc(r.preparedBy)}</div>
   ${r.isMock ? '<div class="mock"><strong>Development mock.</strong> The summary below was generated without AI. Measured findings are real measurements of the pages listed.</div>' : ''}
   <h2>Summary</h2>
   <p>${esc(r.summary)}</p>

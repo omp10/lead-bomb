@@ -192,7 +192,7 @@ function DemoDialog({ id, initial, offerings, onClose, onSaved }: { id: string |
           <Select value={d.desk} onChange={(e) => set('desk', e.target.value as Draft['desk'])} options={DESKS} />
         </Field>
         <Field label="Title" className="sm:col-span-2">
-          <Input value={d.title} maxLength={120} onChange={(e) => set('title', e.target.value)} placeholder="Appzeto Food customer app" />
+          <Input value={d.title} maxLength={120} onChange={(e) => set('title', e.target.value)} placeholder="Food ordering: customer app" />
         </Field>
         <Field label="Link" hint="A public https:// link: Play Store, App Store, YouTube, a demo site or a PDF." className="sm:col-span-2">
           <Input value={d.url} maxLength={1000} onChange={(e) => set('url', e.target.value)} placeholder="https://play.google.com/store/apps/details?id=..." />

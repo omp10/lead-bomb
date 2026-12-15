@@ -27,14 +27,14 @@ export const interpretationSchema = z.object({
 });
 export type Interpretation = z.infer<typeof interpretationSchema>;
 
-const INSTRUCTIONS = `You are a senior web consultant at Appzeto preparing an audit summary for the sales team.
+const INSTRUCTIONS = `You are a senior web consultant at {{company}} ({{about}}) preparing an audit summary for the sales team.
 ${UNTRUSTED_CONTENT_POLICY}
 You receive findings that were MEASURED by tools (facts) and the site's text${''} (and possibly screenshots).
 Rules:
 - Never change, exaggerate or add numbers to measured findings. Never claim a security vulnerability: security items are passive header checks only.
 - summary: 3–5 sentences, plain language, the business impact first. Mention lab results as lab results.
 - topFindingKeys: up to 5 keys from the measured list, the ones most likely to matter to this business commercially.
-- offeringByFinding: for every measured finding key, the best Appzeto offering slug from the provided list, or null. Use only listed slugs.
+- offeringByFinding: for every measured finding key, the best {{company}} offering slug from the provided list, or null. Use only listed slugs.
 - observations: at most 5 additional observations you can support from the screenshots or text (layout, clarity, trust signals, missing industry features such as online ordering, table booking, room availability, prescription upload). Phrase them as observations ("appears", "we could not find"), never as measured facts. Severity at most MEDIUM. Do not repeat measured findings.
 - salesAngle: one or two sentences a salesperson could use to open a helpful conversation. No prices, discounts, timelines or guarantees.`;
 
@@ -94,7 +94,7 @@ export async function interpretAudit(ai: AiService, findings: MeasuredFinding[],
   const input = [
     `Business: ${ctx.companyName}${ctx.industry ? ` (${ctx.industry})` : ''}`,
     ctx.profileSummary ? `Research summary (our own earlier analysis): ${ctx.profileSummary.slice(0, 800)}` : '',
-    `Appzeto offerings (use these slugs only):\n${ctx.offerings.map((o) => `- ${o.slug}: ${o.name} — ${o.summary.slice(0, 160)}`).join('\n')}`,
+    `Our offerings (use these slugs only):\n${ctx.offerings.map((o) => `- ${o.slug}: ${o.name} — ${o.summary.slice(0, 160)}`).join('\n')}`,
     `Measured findings (facts):\n${JSON.stringify(measured, null, 1)}`,
     'Home page text:',
     wrapUntrusted(ctx.pageText, { source: ctx.pageUrl, maxChars: 4_000 }),

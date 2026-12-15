@@ -23,14 +23,14 @@ export const qualificationSchema = z.object({
 });
 export type QualificationOutput = z.infer<typeof qualificationSchema>;
 
-const INSTRUCTIONS = `You qualify sales leads for Appzeto (software products and services company).
+const INSTRUCTIONS = `You qualify sales leads for {{company}}, {{about}}.
 ${UNTRUSTED_CONTENT_POLICY}
-You get a numbered evidence pack (E = discovery/research/audit evidence, C = contacts, P = our research profile) and a short list of candidate Appzeto offerings.
+You get a numbered evidence pack (E = discovery/research/audit evidence, C = contacts, P = our research profile) and a short list of candidate {{company}} offerings.
 
 1. Rate each candidate offering's FIT for this business: high = the business type and needs match the offering directly; medium = plausible with a clear reason; low = weak; none = not relevant. Give a one-sentence rationale and cite evidence refs.
 2. Rate five signals. Each must cite evidence refs that directly support it; if nothing supports it, use level "unknown". Never guess.
-   - need: a problem the offerings solve (website gaps, manual processes, reliance on aggregators, no app).
-   - intent: signs they want to buy/build now (hiring developers, seeking a tech partner, announced launch).
+   - need: a problem the offerings solve (gaps, manual processes, reliance on middlemen, something missing they clearly need).
+   - intent: signs they want to buy/build now (hiring for this work, seeking a supplier or partner, announced launch).
    - budget: ONLY explicit evidence (stated budget, funding news, paid ads, salary in a job post). Company size alone is not budget evidence. Usually "unknown".
    - urgency: time pressure (launch dates, "this quarter", active hiring, expansion underway).
    - authority: a named decision maker (founder, owner, director) we can reach. Otherwise "unknown".

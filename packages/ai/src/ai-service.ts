@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { PrismaClient } from '@appzeto/database';
+import { fillCompany } from '@appzeto/shared';
 import type { ZodType } from 'zod';
 import { BudgetGuard } from './budget';
 import { costUsd, UnknownModelPriceError, worstCaseCostUsd } from './pricing';
@@ -79,8 +80,10 @@ export class AiService {
     return this.provider.isMock;
   }
 
-  async structured<T>(call: StructuredCall<T>): Promise<CallResult<T>> {
-    const [routing, pricing] = await Promise.all([this.settings.get('ai.modelRouting'), this.settings.get('ai.modelPricing')]);
+  async structured<T>(original: StructuredCall<T>): Promise<CallResult<T>> {
+    const [routing, pricing, company] = await Promise.all([this.settings.get('ai.modelRouting'), this.settings.get('ai.modelPricing'), this.settings.get('company.profile')]);
+    // Only our own instructions are filled in; the input holds third-party text.
+    const call = { ...original, instructions: fillCompany(original.instructions, company) };
     const model = routing[call.route];
     const maxOutputTokens = call.maxOutputTokens ?? 2_000;
     const estimatedInput = estimateTokens(call.instructions + call.input) + (call.images?.length ?? 0) * IMAGE_TOKEN_ESTIMATE;

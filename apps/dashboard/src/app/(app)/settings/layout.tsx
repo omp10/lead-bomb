@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useCan } from '@/lib/session';
 
 const TABS = [
+  { href: '/settings/company', label: 'Company', perm: 'settings:manage' },
   { href: '/settings', label: 'General', perm: 'settings:manage' },
   { href: '/settings/integrations', label: 'Integrations', perm: 'integrations:manage' },
   { href: '/settings/compliance', label: 'Compliance', perm: 'compliance:manage' },

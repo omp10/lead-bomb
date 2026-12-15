@@ -1,8 +1,10 @@
 import { DEFAULT_SALES_AGENTS } from '@appzeto/shared';
 import type { PrismaClient } from './generated/prisma/client';
 
-/** Inserts the default vertical agents that are missing; never overwrites edits. Returns how many were added. */
+/** Inserts the default vertical agents that are missing (not on installs for other companies); never overwrites edits. Returns how many were added. */
 export async function ensureSalesAgents(db: PrismaClient): Promise<number> {
+  const starter = await db.systemSetting.findUnique({ where: { key: 'company.starterContent' } });
+  if (starter?.value === false) return 0;
   const existing = new Set((await db.salesAgent.findMany({ select: { key: true } })).map((a) => a.key));
   const missing = DEFAULT_SALES_AGENTS.filter((a) => !existing.has(a.key));
   if (missing.length) await db.salesAgent.createMany({ data: missing, skipDuplicates: true });

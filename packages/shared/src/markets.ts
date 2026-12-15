@@ -29,7 +29,7 @@ export interface Market {
 
 export type MarketTier = 'home' | 'start' | 'next' | 'later' | 'low' | 'avoid';
 export const MARKET_TIERS: { tier: MarketTier; label: string; hint: string }[] = [
-  { tier: 'home', label: 'Home market', hint: 'Where Appzeto is based.' },
+  { tier: 'home', label: 'Home market', hint: 'Where you are based.' },
   { tier: 'start', label: 'Start now', hint: 'English-speaking, strong demand, permissive cold-email rules.' },
   { tier: 'next', label: 'Next (after 2 weeks)', hint: 'Good buyers, stricter rules: business addresses only.' },
   { tier: 'later', label: 'Later', hint: 'Big budgets but smaller English-speaking market, or better in Arabic.' },
@@ -38,7 +38,7 @@ export const MARKET_TIERS: { tier: MarketTier; label: string; hint: string }[] =
 ];
 
 const GCC_RULES =
-  'Gulf business etiquette: formal, polite and brief; use "Dear {Name}" or "Hello {Company} team". Never mention religion, politics or the ruling families. Respect the local work week and holidays. Gulf anti-spam rules: identify Appzeto clearly and keep the opt-out.';
+  'Gulf business etiquette: formal, polite and brief; use "Dear {Name}" or "Hello {Company} team". Never mention religion, politics or the ruling families. Respect the local work week and holidays. Gulf anti-spam rules: identify the sender clearly and keep the opt-out.';
 const GDPR_RULES =
   'GDPR/PECR market: write only to business addresses; say in one sentence why you are contacting this business (a specific observation); keep it short; never imply an existing relationship. The opt-out link must be respected immediately.';
 const US_RULES = 'CAN-SPAM market: honest subject line, no deceptive claims; the footer with postal address and opt-out is added automatically.';
@@ -104,8 +104,8 @@ export const MARKETS: Record<string, Market> = Object.fromEntries(
     M('FR', 'France', '🇫🇷', 'Europe/Paris', 'Europe', 'EUR', GDPR_RULES, { businessEmailOnly: true }),
     M('NL', 'Netherlands', '🇳🇱', 'Europe/Amsterdam', 'Europe', 'EUR', GDPR_RULES, { businessEmailOnly: true }),
     M('US', 'United States', '🇺🇸', 'America/New_York', 'Americas', 'USD', US_RULES),
-    M('CA', 'Canada', '🇨🇦', 'America/Toronto', 'Americas', 'CAD', 'Canada (CASL): business addresses published by the business only; identify Appzeto and keep the opt-out.', { businessEmailOnly: true }),
-    M('AU', 'Australia', '🇦🇺', 'Australia/Sydney', 'Asia Pacific', 'AUD', 'Australia (Spam Act): business addresses published by the business only; identify Appzeto and keep the opt-out.', { businessEmailOnly: true }),
+    M('CA', 'Canada', '🇨🇦', 'America/Toronto', 'Americas', 'CAD', 'Canada (CASL): business addresses published by the business only; identify the sender and keep the opt-out.', { businessEmailOnly: true }),
+    M('AU', 'Australia', '🇦🇺', 'Australia/Sydney', 'Asia Pacific', 'AUD', 'Australia (Spam Act): business addresses published by the business only; identify the sender and keep the opt-out.', { businessEmailOnly: true }),
     M('NZ', 'New Zealand', '🇳🇿', 'Pacific/Auckland', 'Asia Pacific', 'NZD', GENERIC_RULES, { businessEmailOnly: true }),
     M('SG', 'Singapore', '🇸🇬', 'Asia/Singapore', 'Asia Pacific', 'SGD', GENERIC_RULES),
     M('MY', 'Malaysia', '🇲🇾', 'Asia/Kuala_Lumpur', 'Asia Pacific', 'MYR', GENERIC_RULES),
@@ -116,7 +116,7 @@ export const MARKETS: Record<string, Market> = Object.fromEntries(
     M('LK', 'Sri Lanka', '🇱🇰', 'Asia/Colombo', 'Asia Pacific', 'LKR', GENERIC_RULES),
     M('NG', 'Nigeria', '🇳🇬', 'Africa/Lagos', 'Africa', 'NGN', GENERIC_RULES),
     M('KE', 'Kenya', '🇰🇪', 'Africa/Nairobi', 'Africa', 'KES', GENERIC_RULES),
-    M('ZA', 'South Africa', '🇿🇦', 'Africa/Johannesburg', 'Africa', 'ZAR', 'South Africa (POPIA): business addresses only; identify Appzeto and keep the opt-out.', { businessEmailOnly: true }),
+    M('ZA', 'South Africa', '🇿🇦', 'Africa/Johannesburg', 'Africa', 'ZAR', 'South Africa (POPIA): business addresses only; identify the sender and keep the opt-out.', { businessEmailOnly: true }),
     M('HK', 'Hong Kong', '🇭🇰', 'Asia/Hong_Kong', 'Asia Pacific', 'HKD', GENERIC_RULES),
     M('EG', 'Egypt', '🇪🇬', 'Africa/Cairo', 'Africa', 'EGP', GENERIC_RULES, { workDays: SUN_THU }),
   ].map((m) => [m.code, { ...m, ...ADVICE[m.code]! }]),
@@ -187,7 +187,7 @@ export function marketGuidance(country?: string | null): string {
   const m = marketFor(country);
   if (!m || m.code === HOME_COUNTRY) return '';
   return [
-    `Prospect market: ${m.name} (${m.region}). Appzeto is a software company based in India that serves clients worldwide: say so plainly if relevant, never hide it.`,
+    `Prospect market: ${m.name} (${m.region}). We are based in India and serve clients worldwide: say so plainly if relevant, never hide it.`,
     `Write in clear international English. No India-specific references, idioms or rupee amounts; if a figure is ever approved for use, give it in ${m.currency} or USD.`,
     m.emailRules,
   ].join('\n');

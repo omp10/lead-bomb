@@ -29,9 +29,9 @@ describe('composeEmail', () => {
 
 describe('composeWhatsApp', () => {
   it('discloses the AI only in its first message', () => {
-    expect(composeWhatsApp('Sure!', true, true)).toMatch(/AI assistant/);
-    expect(composeWhatsApp('Sure!', true, false)).toBe('Sure!');
-    expect(composeWhatsApp('Sure!', false, true)).toBe('Sure!');
+    expect(composeWhatsApp('Sure!', true, true, 'Acme')).toMatch(/Acme's AI assistant/);
+    expect(composeWhatsApp('Sure!', true, false, 'Acme')).toBe('Sure!');
+    expect(composeWhatsApp('Sure!', false, true, 'Acme')).toBe('Sure!');
   });
 });
 

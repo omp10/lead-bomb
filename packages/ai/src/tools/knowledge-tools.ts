@@ -9,7 +9,7 @@ export function searchKnowledgeTool(prisma: PrismaClient, ai: AiService) {
   return defineTool({
     name: 'search_knowledge',
     description:
-      "Search Appzeto's approved knowledge base (products, services, pricing guidance, policies, FAQs, case studies). Use before answering any product-specific question.",
+      "Search the company's approved knowledge base (products, services, pricing guidance, policies, FAQs, case studies). Use before answering any product-specific question.",
     input: z.object({
       query: z.string().min(2).max(500),
       kinds: z

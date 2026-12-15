@@ -28,6 +28,7 @@ const MAIN: NavItem[] = [
 
 /** Set up once by an admin; hidden from everyone else. */
 const SETUP: NavItem[] = [
+  { href: '/settings/company', label: 'Company', icon: <Building2 className="size-4" />, perm: 'settings:manage' },
   { href: '/settings/markets', label: 'Markets', icon: <Globe2 className="size-4" /> },
   { href: '/settings/integrations', label: 'Integrations', icon: <Plug className="size-4" /> },
   { href: '/settings/users', label: 'Users', icon: <Users className="size-4" /> },

@@ -79,7 +79,7 @@ function OfferingDialog({ initial, onClose }: { initial: Offering; onClose: () =
         <Field label="Ideal customer signs" hint="One per line; used for matching"><Textarea value={text.hints} onChange={(e) => setText({ ...text, hints: e.target.value })} rows={4} /></Field>
         <Field label="Target industries" hint="One per line"><Textarea value={text.industries} onChange={(e) => setText({ ...text, industries: e.target.value })} rows={3} /></Field>
         <Field label="Description"><Textarea value={o.description ?? ''} onChange={(e) => set('description', e.target.value)} rows={3} maxLength={20000} /></Field>
-        <Field label="Page on appzeto.com"><Input value={o.websiteUrl ?? ''} onChange={(e) => set('websiteUrl', e.target.value)} placeholder="https://appzeto.com/…" /></Field>
+        <Field label="Page on your website"><Input value={o.websiteUrl ?? ''} onChange={(e) => set('websiteUrl', e.target.value)} placeholder="https://…" /></Field>
         <Field label="Sort order"><Input type="number" value={o.sortOrder} onChange={(e) => set('sortOrder', Number(e.target.value))} /></Field>
         <Field label="Price from (USD)" hint="Internal; the AI never quotes prices"><Input type="number" min={0} value={o.priceMinUsd ?? ''} onChange={(e) => set('priceMinUsd', e.target.value)} /></Field>
         <Field label="Price to (USD)"><Input type="number" min={0} value={o.priceMaxUsd ?? ''} onChange={(e) => set('priceMaxUsd', e.target.value)} /></Field>
@@ -101,7 +101,7 @@ export default function OfferingsPage() {
     <>
       <PageHeader
         title="Catalogue"
-        description="Appzeto's products and services. Matching, outreach and the knowledge base all read from here."
+        description="Your products and services. Matching, outreach and the knowledge base all read from here."
         actions={can('offerings:manage') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing(EMPTY)}>Add</Button>}
       />
       {q.isLoading ? (

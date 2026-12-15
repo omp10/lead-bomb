@@ -122,7 +122,13 @@ export interface SafeFetchResult {
   redirects: string[];
 }
 
-export const DEFAULT_USER_AGENT = 'AppzetoBot/0.1 (+business research; respects robots.txt)';
+/**
+ * How our crawler identifies itself, and the name website owners use for it in robots.txt.
+ * Set BOT_NAME and BOT_INFO_URL so it names the company that runs it.
+ */
+export const BOT_NAME = (process.env.BOT_NAME ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) || 'AppzetoBot';
+export const BOT_INFO_URL = /^https?:\/\/[\w.:/-]+$/.test(process.env.BOT_INFO_URL ?? '') ? process.env.BOT_INFO_URL! : BOT_NAME === 'AppzetoBot' ? 'https://appzeto.com' : 'business research; respects robots.txt';
+export const DEFAULT_USER_AGENT = `${BOT_NAME}/0.1 (+business research; respects robots.txt)`;
 
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeFetchResult> {
   const { timeoutMs = 15_000, maxBytes = 2 * 1024 * 1024, maxRedirects = 3, acceptTypes = [] } = opts;

@@ -18,8 +18,15 @@ interface Variant {
 }
 type Config = { sendTimes: boolean; demos: boolean };
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '–');
+const country = (code = '') => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
 const groupName = (v: Variant) =>
-  v.kind === 'SEND_TIME' ? `First emails, ${v.group.market}` : `${(v.group.agent ?? 'any').replace('_', ' ')} agent: ${DEMO_KIND_LABEL[v.group.demoKind as keyof typeof DEMO_KIND_LABEL] ?? v.group.demoKind}${v.group.offerings === 'any' ? '' : ` (${v.group.offerings})`}`;
+  v.kind === 'SEND_TIME' ? `First emails, ${country(v.group.market)}` : `${(v.group.agent ?? 'any').replace('_', ' ')} agent: ${DEMO_KIND_LABEL[v.group.demoKind as keyof typeof DEMO_KIND_LABEL] ?? v.group.demoKind}${v.group.offerings === 'any' ? '' : ` (${v.group.offerings})`}`;
 
 /** Send-time and demo tests, beside the opener tests on the Teach page. */
 export function AbTests() {
@@ -63,7 +70,7 @@ export function AbTests() {
         </Card>
       ) : (
         [...groups.entries()].map(([key, vs]) => (
-          <Card key={key} title={<span className="first-letter:capitalize">{groupName(vs[0]!)}</span>} padded={false}>
+          <Card key={key} title={<span className="inline-block first-letter:capitalize">{groupName(vs[0]!)}</span>} padded={false}>
             <ul>
               {vs.map((v) => (
                 <li key={v.id} className={`flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm last:border-0 ${v.status === 'RETIRED' ? 'opacity-50' : ''}`}>

@@ -110,7 +110,13 @@ export class WebhooksService {
 
   /* ───────────── Unsubscribe ───────────── */
 
-  unsubscribePage(token: string) {
+  /** The sender's name on public pages, escaped. */
+  private async companyName() {
+    const row = await this.prisma.db.systemSetting.findUnique({ where: { key: 'company.profile' } });
+    return esc((row ? parseSetting('company.profile', row.value) : SETTINGS['company.profile'].default).name);
+  }
+
+  async unsubscribePage(token: string) {
     const p = verifyUnsubscribeToken(token, this.env.ENCRYPTION_KEY);
     if (!p) return { status: 400, html: page('Link not valid', '<p>This unsubscribe link is not valid. Reply to the email with "unsubscribe" and we will remove you.</p>') };
     const target = p.target.replace(/^email:/, '');
@@ -119,7 +125,7 @@ export class WebhooksService {
       // GET never unsubscribes by itself: mail scanners open links. The button (or a one-click POST from the mail client) does.
       html: page(
         'Unsubscribe',
-        `<p>Stop all emails from Appzeto to <strong>${esc(maskEmail(target))}</strong>?</p><form method="post"><button type="submit">Unsubscribe</button></form>`,
+        `<p>Stop all emails from ${await this.companyName()} to <strong>${esc(maskEmail(target))}</strong>?</p><form method="post"><button type="submit">Unsubscribe</button></form>`,
       ),
     };
   }
@@ -130,7 +136,7 @@ export class WebhooksService {
     const email = p.target.slice(6);
     await suppressContact(this.prisma.db, { email }, 'UNSUBSCRIBE', 'unsubscribe link');
     await this.audit.record({ actorType: 'SYSTEM', action: 'compliance.unsubscribe', entityType: 'Contact', entityId: p.contactId, ip });
-    return { status: 200, html: page("You're unsubscribed", `<p>${esc(maskEmail(email))} will not receive any more emails from Appzeto.</p>`) };
+    return { status: 200, html: page("You're unsubscribed", `<p>${esc(maskEmail(email))} will not receive any more emails from ${await this.companyName()}.</p>`) };
   }
 
   /* ───────────── Google (Gmail) connection ───────────── */
@@ -240,7 +246,7 @@ export class WebhooksController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Get('u/:token')
   async unsubscribePage(@Param('token') token: string, @Res() res: Response) {
-    const r = this.service.unsubscribePage(token);
+    const r = await this.service.unsubscribePage(token);
     res.status(r.status).type('html').setHeader('Cache-Control', 'no-store').setHeader('Referrer-Policy', 'no-referrer').send(r.html);
   }
 

@@ -144,6 +144,7 @@ describe('categoryScores', () => {
 describe('renderReportHtml', () => {
   it('escapes all site-controlled text', () => {
     const html = renderReportHtml({
+      preparedBy: 'Acme & <b>Co</b>',
       companyName: '<script>alert(1)</script>',
       url: 'https://example.com/"onload="x',
       auditedAt: new Date('2026-12-12T10:00:00Z'),
@@ -157,6 +158,7 @@ describe('renderReportHtml', () => {
       screenshots: [],
     });
     expect(html).not.toContain('<script>alert');
+    expect(html).toContain('prepared by Acme &amp; &lt;b&gt;Co');
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('Development mock');

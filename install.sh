@@ -9,7 +9,8 @@
 #
 # On a server whose own Nginx already serves other sites, it only adds one site file.
 #
-# Unattended: set DOMAIN, ACME_EMAIL, ADMIN_EMAIL and ADMIN_PASSWORD in the environment.
+# Unattended: set DOMAIN, ACME_EMAIL, ADMIN_EMAIL, ADMIN_PASSWORD, COMPANY_NAME, COMPANY_ABOUT,
+# COMPANY_WEBSITE, COMPANY_LEGAL_NAME and COMPANY_ADDRESS in the environment.
 #   ./install.sh --env-only     only write .env (no root needed), then stop
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -57,6 +58,21 @@ else
   ask DOMAIN "Domain for the panel, e.g. agent.example.com (its DNS must point at this server)" '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' "That is not a domain name (lower case, no https://)."
   ask ACME_EMAIL "Email for certificate expiry notices" '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' "That is not an email address."
   ask ADMIN_EMAIL "Email of the first administrator" '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' "That is not an email address."
+  # Letters of any language are fine; characters that .env files treat specially are not.
+  plain='^[^]["\$`#'"'"'[:space:]][^]["\$`#]+$'
+  wrong="Leave out quotes, square brackets, \$, # and backslashes."
+  ask COMPANY_NAME "Company name, as customers know it" "$plain" "$wrong"
+  [ "${#COMPANY_NAME}" -le 60 ] || die "The company name can have up to 60 characters."
+  if [ "${COMPANY_NAME,,}" = appzeto ]; then
+    COMPANY_ABOUT='' COMPANY_WEBSITE='' COMPANY_LEGAL_NAME='' COMPANY_ADDRESS='' BOT=''
+  else
+    ask COMPANY_ABOUT "Finish the sentence: $COMPANY_NAME is ... (e.g. an interior design studio for homes and offices)" "$plain" "$wrong"
+    [ "${#COMPANY_ABOUT}" -ge 10 ] && [ "${#COMPANY_ABOUT}" -le 600 ] || die "Describe the company in 10 to 600 characters."
+    ask COMPANY_WEBSITE "Company website (https://...)" '^https?://[A-Za-z0-9./_-]+$' "Start it with https://"
+    ask COMPANY_LEGAL_NAME "Legal company name, for the foot of emails" "$plain" "$wrong"
+    ask COMPANY_ADDRESS "Postal address, for the foot of emails" "$plain" "$wrong"
+    BOT=$(printf '%s' "$COMPANY_NAME" | LC_ALL=C tr -cd 'A-Za-z0-9')Bot
+  fi
   if [ -z "${ADMIN_PASSWORD:-}" ]; then
     read -r -s -p "Administrator password (12+ characters, hidden): " ADMIN_PASSWORD; echo
     read -r -s -p "Again: " again; echo
@@ -70,6 +86,7 @@ else
   files=docker-compose.yml
   [ "$MODE" = host ] && files=docker-compose.yml:docker-compose.host-nginx.yml
   V_DOMAIN=$DOMAIN V_ACME=$ACME_EMAIL V_ADMIN=$ADMIN_EMAIL V_PASS=$ADMIN_PASSWORD V_VERSION=$version V_FILES=$files \
+  V_CNAME=$COMPANY_NAME V_CABOUT=$COMPANY_ABOUT V_CWEB=$COMPANY_WEBSITE V_CLEGAL=$COMPANY_LEGAL_NAME V_CADDR=$COMPANY_ADDRESS V_BOT=$BOT \
   V_PG=$(openssl rand -hex 24) V_REDIS=$(openssl rand -hex 24) V_ACCESS=$(openssl rand -hex 32) V_REFRESH=$(openssl rand -hex 32) \
   V_ENC=$(openssl rand -base64 32) V_PUSH=$(openssl rand -hex 24) V_HOOK=$(openssl rand -hex 32) V_VERIFY=$(openssl rand -hex 16) \
   awk '
@@ -78,6 +95,9 @@ else
       v["API_PUBLIC_URL"] = v["DASHBOARD_URL"] = "https://" ENVIRON["V_DOMAIN"]
       v["POSTGRES_PASSWORD"] = ENVIRON["V_PG"]; v["REDIS_PASSWORD"] = ENVIRON["V_REDIS"]
       v["JWT_ACCESS_SECRET"] = ENVIRON["V_ACCESS"]; v["JWT_REFRESH_SECRET"] = ENVIRON["V_REFRESH"]; v["ENCRYPTION_KEY"] = ENVIRON["V_ENC"]
+      v["SEED_COMPANY_NAME"] = ENVIRON["V_CNAME"]; v["SEED_COMPANY_ABOUT"] = ENVIRON["V_CABOUT"]; v["SEED_COMPANY_WEBSITE"] = ENVIRON["V_CWEB"]
+      v["SEED_COMPANY_LEGAL_NAME"] = ENVIRON["V_CLEGAL"]; v["SEED_COMPANY_ADDRESS"] = ENVIRON["V_CADDR"]
+      v["BOT_NAME"] = ENVIRON["V_BOT"]; v["BOT_INFO_URL"] = ENVIRON["V_CWEB"]
       v["SEED_ADMIN_EMAIL"] = ENVIRON["V_ADMIN"]; v["SEED_ADMIN_PASSWORD"] = ENVIRON["V_PASS"]
       v["INDIAMART_PUSH_SECRET"] = ENVIRON["V_PUSH"]; v["ENQUIRY_WEBHOOK_TOKEN"] = ENVIRON["V_HOOK"]; v["WHATSAPP_VERIFY_TOKEN"] = ENVIRON["V_VERIFY"]
     }
@@ -183,5 +203,7 @@ Ready: https://$DOMAIN  (sign in as $(env_value SEED_ADMIN_EMAIL))
 Next:
   1. Save a copy of $PWD/.env in a password manager.
   2. Backups off this server: $PWD/infrastructure/scripts/setup-offsite.sh
-  3. Connect the AI, Gmail and WhatsApp: docs/deploy.md, section 7. Until then the AI is a labelled mock.
+  3. Turn on the AI: $PWD/infrastructure/scripts/set-key.sh claude   (until then it is a labelled mock)
+     Then Gmail:     $PWD/infrastructure/scripts/set-key.sh google
+  4. In the panel: Setup > Company (logo), then products, then sales agents.
 DONE

@@ -18,7 +18,7 @@ On a fresh Ubuntu or Debian server with the DNS record in place, copy the code t
 sudo ./install.sh
 ```
 
-It asks for the domain, two email addresses and an admin password, and does sections 2 to 6 below. Run it again if it stops: it continues with the same `.env`. If the server's own Nginx already serves other sites, it only adds one site file and puts memory limits on our containers. Do the SSH and firewall hardening in section 2 yourself.
+It asks for the domain, two email addresses, the company and an admin password, and does sections 2 to 6 below. For any company other than Appzeto it leaves out Appzeto's products and sales agents: add your own under **Products and services**, then **Sales agents → New agent**. The name, logo and email details are in **Setup → Company**. Run it again if it stops: it continues with the same `.env`. If the server's own Nginx already serves other sites, it only adds one site file and puts memory limits on our containers. Do the SSH and firewall hardening in section 2 yourself.
 
 The rest of this page explains each step for a manual install.
 
@@ -136,7 +136,7 @@ Create the log files once: `sudo touch /var/log/appzeto-{backup,tls}.log && sudo
 | Google OAuth client | Google Cloud console → Credentials | Authorised redirect URI `https://<DOMAIN>/api/v1/integrations/google/callback`; then `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env`, and **Settings → Integrations → Connect Google** in the dashboard |
 | WhatsApp Cloud API | Meta app → WhatsApp → Configuration | Callback URL `https://<DOMAIN>/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_VERIFY_TOKEN`; plus the other `WHATSAPP_*` values |
 | OpenAI | platform.openai.com | `OPENAI_API_KEY`, `AI_MODE=live`. Set a monthly limit in the OpenAI dashboard as well as in **Settings → budget.global** |
-| Anthropic (optional) | platform.claude.com | `ANTHROPIC_API_KEY`, only if a route uses `anthropic:` models. Set a spend limit in the Claude Console too |
+| Anthropic | platform.claude.com | Run `infrastructure/scripts/set-key.sh claude`: it checks the key and switches every task to Claude models. Set a spend limit in the Claude Console too |
 | Google Gemini (optional) | aistudio.google.com | `GEMINI_API_KEY`, only if a route uses `gemini:` models; add its prices in Settings |
 | Discovery | Brave / Google Places | `BRAVE_SEARCH_API_KEY`, `GOOGLE_PLACES_API_KEY`, `DISCOVERY_MOCK=false` |
 | Sending | `.env` | `CHANNELS_MOCK=false` only after SPF, DKIM and DMARC pass for the sending domain |

@@ -17,3 +17,4 @@ export * from './enquiries';
 export * from './signals';
 export * from './desks';
 export * from './ab-tests';
+export * from './company';

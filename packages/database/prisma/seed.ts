@@ -2,13 +2,15 @@
  * Seed: roles + permissions, first admin, default settings, and the Appzeto catalogue
  * as verified on appzeto.com on 2026-12-12 (see docs/architecture.md §2).
  *
+ * With SEED_COMPANY_NAME set, the catalogue is skipped and that company's profile is stored.
+ *
  * Safe to run repeatedly: everything is an upsert keyed on a stable unique field.
  * Existing admin-edited offerings and settings are NOT overwritten.
  */
 import path from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { config as loadDotenv } from 'dotenv';
-import { ALL_PERMISSIONS, DEFAULT_ROLES, SETTINGS } from '@appzeto/shared';
+import { ALL_PERMISSIONS, COMPANY_DEFAULT, companyProfileSchema, DEFAULT_ROLES, senderDefaults, SETTINGS } from '@appzeto/shared';
 import { createPrismaClient, type Prisma } from '../src';
 
 loadDotenv({ path: path.resolve(__dirname, '../../../.env') });
@@ -354,6 +356,28 @@ async function seedAdmin() {
   console.log(`Created admin ${email}.`);
 }
 
+/** SEED_COMPANY_NAME set = an install for another company: its own profile, no Appzeto products or agents. */
+function newCompany() {
+  const name = process.env.SEED_COMPANY_NAME?.trim();
+  if (!name || name.toLowerCase() === COMPANY_DEFAULT.name.toLowerCase()) return null;
+  const profile = companyProfileSchema.parse({
+    name,
+    about: process.env.SEED_COMPANY_ABOUT?.trim(),
+    website: process.env.SEED_COMPANY_WEBSITE?.trim() || null,
+    basedIn: 'India',
+    logoUrl: null,
+  });
+  return { profile, sender: senderDefaults(name, process.env.SEED_COMPANY_LEGAL_NAME, process.env.SEED_COMPANY_ADDRESS) };
+}
+
+async function seedCompany() {
+  const c = newCompany();
+  if (!c) return;
+  const policy = { ...SETTINGS['outreach.policy'].default, ...c.sender };
+  const values: [string, Prisma.InputJsonValue][] = [['company.profile', c.profile], ['company.starterContent', false], ['outreach.policy', policy]];
+  for (const [key, value] of values) await prisma.systemSetting.upsert({ where: { key }, update: {}, create: { key, value } });
+}
+
 async function seedSettings() {
   for (const [key, def] of Object.entries(SETTINGS)) {
     await prisma.systemSetting.upsert({
@@ -392,8 +416,10 @@ async function seedCatalogue() {
 async function main() {
   await seedRbac();
   await seedAdmin();
+  await seedCompany(); // before the defaults, which never overwrite
   await seedSettings();
-  await seedCatalogue();
+  const starter = await prisma.systemSetting.findUnique({ where: { key: 'company.starterContent' } });
+  if (starter?.value !== false) await seedCatalogue();
   const [offerings, roles] = await Promise.all([prisma.offering.count(), prisma.role.count()]);
   console.log(`Seed complete: ${roles} roles, ${offerings} offerings.`);
 }

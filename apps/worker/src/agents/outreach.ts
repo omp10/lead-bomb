@@ -1,7 +1,7 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
 import { chooseOpener } from '../learning/learning';
-import { checkGuardrails, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
+import { checkGuardrails, companyHosts, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -25,11 +25,11 @@ Writing rules:
 - One soft call to action (reply, or a short call if useful). Respectful, warm, concise.
 - Greet by first name if a contact name is given, otherwise "Hi {Company} team".`;
 
-const FIRST_INSTRUCTIONS = `You write a first, personalised business email from Appzeto (software products and services, India) to a business that may benefit from one specific offering.
+const FIRST_INSTRUCTIONS = `You write a first, personalised business email from {{company}} to a business that may benefit from one specific offering. {{company}} (based in {{base}}) is {{about}}.
 ${BASE_RULES}
 - 70–130 words. Subject under 60 characters, specific, not clickbait.`;
 
-const FOLLOW_UP_INSTRUCTIONS = `You write a short follow-up email in an existing thread from Appzeto. The prospect has not replied.
+const FOLLOW_UP_INSTRUCTIONS = `You write a short follow-up email in an existing thread from {{company}}, {{about}}. The prospect has not replied.
 ${BASE_RULES}
 - 40–90 words. Add one new, useful point (a different observation or a relevant capability) instead of repeating the first email.
 - If this is the final follow-up, say you will not follow up again and leave the door open. Keep the subject as given.`;
@@ -92,7 +92,8 @@ async function draftWithGuardrails(
   mock: () => EmailDraft,
   runCtx: { agentRunId: string; leadId: string; campaignId?: string },
 ): Promise<{ draft: EmailDraft; violations: GuardrailViolation[]; isMock: boolean }> {
-  const guard = (d: EmailDraft) => checkGuardrails(`${d.subject}\n${d.body}`, { approvedText, maxLength: MAX_BODY, allowedLinkHosts: ['appzeto.com'] });
+  const allowedLinkHosts = companyHosts(await deps.ai.settings.get('company.profile'));
+  const guard = (d: EmailDraft) => checkGuardrails(`${d.subject}\n${d.body}`, { approvedText, maxLength: MAX_BODY, allowedLinkHosts });
   let res = await deps.ai.structured({ route: 'standard', operation: op, instructions, input, schema: emailDraftSchema, schemaName: 'email_draft', maxOutputTokens: 700, context: runCtx, mock });
   let violations = guard(res.data);
   if (violations.length && !res.isMock) {
@@ -149,15 +150,16 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   // A/B test: two openers per agent and city; the weekly review keeps the one that gets replies and meetings.
   const opener = full.campaign?.agent ? await chooseOpener(prisma, full.campaign.agent, lead0.company.city) : null;
   const firstName = contact.fullName?.split(/\s+/)[0] ?? null;
+  const us = await deps.ai.settings.get('company.profile');
   const input = [
     `Recipient: ${contact.fullName ?? 'unknown name'}${contact.title ? `, ${contact.title}` : ''} at ${lead0.company.name}`,
-    `Offering to introduce: ${primary ? primary.name : 'Appzeto custom software and websites'}`,
+    `Offering to introduce: ${primary ? primary.name : `what ${us.name} does: ${us.about}`}`,
     market,
     playbook ? `${playbook}\nOpen with the playbook angle tied to a fact about this business, and end with ONE of the qualifying questions instead of a generic call request when it fits.` : '',
     opener ? `Opening angle for THIS email (use it instead of the playbook angle): ${opener.angle}` : '',
     'Facts about the business:',
     ...facts,
-    'Approved Appzeto material (the only claims you may make about Appzeto):',
+    'Approved material (the only claims you may make about us):',
     ...approved,
   ].filter(Boolean).join('\n\n');
   const approvedText = approved.join('\n');
@@ -170,7 +172,7 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
     approvedText,
     () => ({
       subject: `[MOCK] An idea for ${lead0.company.name}`.slice(0, 60),
-      body: `[MOCK — no AI was used; edit before sending]\n\nHi ${firstName ?? `${lead0.company.name} team`},\n\nWhile looking at ${lead0.company.name} we noticed: ${facts.find((f) => f.startsWith('Measured'))?.replace('Measured on their website: ', '') ?? 'a few things on your website that could be improved'}.\n\nAppzeto builds ${primary?.name ?? 'websites and apps'} for businesses like yours. Would a short call to share a few ideas be useful?`,
+      body: `[MOCK — no AI was used; edit before sending]\n\nHi ${firstName ?? `${lead0.company.name} team`},\n\nWhile looking at ${lead0.company.name} we noticed: ${facts.find((f) => f.startsWith('Measured'))?.replace('Measured on their website: ', '') ?? 'a few things on your website that could be improved'}.\n\n${us.name} offers ${primary?.name ?? 'services'} for businesses like yours. Would a short call to share a few ideas be useful?`,
       personalisation: facts.slice(0, 2),
     }),
     { agentRunId, leadId, campaignId: lead0.campaignId ?? undefined },
@@ -259,7 +261,7 @@ export async function draftFollowUp(deps: OutreachDeps, followUpId: string, agen
     ...previous,
     'Facts about the business:',
     ...facts,
-    'Approved Appzeto material:',
+    'Approved material:',
     ...approved,
   ].filter(Boolean).join('\n\n');
   const { draft, violations, isMock } = await draftWithGuardrails(

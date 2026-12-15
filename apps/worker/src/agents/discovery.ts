@@ -2,7 +2,7 @@ import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzet
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult, type InstagramClient, instagramUsername, profileSnippet } from '@appzeto/integrations';
 import { agentEnabledFor } from '@appzeto/database';
-import { companyDedupeKey, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain } from '@appzeto/shared';
+import { companyDedupeKey, companyHosts, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -30,17 +30,17 @@ type Classified = z.infer<typeof classificationSchema>['items'][number];
 
 const INTENT_RANK = { none: 0, low: 1, medium: 2, high: 3 } as const;
 
-const QUERY_INSTRUCTIONS = `You plan web searches that find businesses likely to need what Appzeto sells right now.
-Prefer buying-intent searches over generic lists: launches, expansions, hiring app developers, looking for a tech partner, complaints about current software, businesses relying on aggregators.
+const QUERY_INSTRUCTIONS = `You plan web searches that find businesses likely to need what {{company}} sells right now. {{company}} is {{about}}.
+Prefer buying-intent searches over generic lists: launches, expansions, hiring for the work {{company}} does, looking for a supplier or partner, complaints about what they use today, businesses relying on middlemen or aggregators.
 Use "places" queries for local business types in a city (e.g. "restaurant chains in Indore"), "news" for announcements, "web" for everything else.
 Each query must be different from the recent ones listed. Keep queries short and natural.`;
 
-const CLASSIFY_INSTRUCTIONS = `You screen search results for Appzeto's sales team.
+const CLASSIFY_INSTRUCTIONS = `You screen search results for the sales team of {{company}}, {{about}}.
 ${UNTRUSTED_CONTENT_POLICY}
 For each numbered result decide:
 - isProspect: is this about one specific real business (not a list, directory page, article about an industry, or job board)?
 - companyName: the business named, or null.
-- intent: evidence that the business needs a software/marketing partner now. high = explicitly launching/hiring/seeking a partner; medium = expansion, relying on third parties, manual processes; low = a fitting business with no explicit signal; none = not relevant.
+- intent: evidence that the business needs what {{company}} sells now. high = explicitly launching/hiring/seeking a partner; medium = expansion, relying on third parties, manual processes; low = a fitting business with no explicit signal; none = not relevant.
 - signal: one short sentence quoting or paraphrasing the evidence. reason: why.
 Never invent facts not in the result.`;
 
@@ -152,6 +152,8 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   if (!usable.length) return { skipped: 'no discovery provider configured for this campaign (add API keys or enable DISCOVERY_MOCK)' };
   const kinds = new Set(usable.flatMap((p) => p.kinds));
 
+  const ownHosts = companyHosts(await ai.settings.get('company.profile'));
+
   // 1. Plan queries, avoiding recent ones.
   const recentRuns = await prisma.agentRun.findMany({
     where: { agent: 'DISCOVERY', campaignId, status: 'SUCCEEDED' },
@@ -167,7 +169,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     operation: 'discovery.queries',
     instructions: QUERY_INSTRUCTIONS,
     input: [
-      `Offerings to sell:\n${offerings.join('\n') || 'any Appzeto offering'}`,
+      `Offerings to sell:\n${offerings.join('\n') || 'anything we sell'}`,
       agent ? `${playbookBrief(agent, ['target', 'signals'])}\nExample searches from the playbook (reuse or vary them): ${templates.slice(0, 12).join('; ')}` : '',
       `Industries: ${industries.join(', ') || 'any'}`,
       `Countries: ${campaign.countries.join(', ') || 'any'}; Cities: ${campaign.cities.join(', ') || 'any'}`,
@@ -229,7 +231,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   for (const item of raw) {
     const site = item.r.website ?? item.r.url;
     let domain = registrableDomain(site);
-    if (isNonCompanyDomain(domain, cfg.blockedDomains)) domain = null; // evidence page, not the company's site
+    if (isNonCompanyDomain(domain, [...cfg.blockedDomains, ...ownHosts])) domain = null; // evidence page, not the company's site
     const key = domain ?? item.r.url ?? item.r.title;
     if (seen.has(key) || (domain && suppressed.has(domain))) {
       filtered++;

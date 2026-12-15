@@ -55,7 +55,7 @@ function AddDialog({ onClose }: { onClose: () => void }) {
         <Field label={mode === 'text' ? 'Title *' : 'Title'}><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></Field>
         <Field label="Kind"><Select value={kind} onChange={(e) => setKind(e.target.value)} options={KINDS.map((k) => ({ value: k, label: label(k) }))} /></Field>
         {mode === 'text' && <Field label="Content *" className="sm:col-span-2"><Textarea value={content} onChange={(e) => setContent(e.target.value)} rows={10} /></Field>}
-        {mode === 'url' && <Field label="Page address *" className="sm:col-span-2" hint="Public pages only, e.g. appzeto.com pages"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://appzeto.com/…" /></Field>}
+        {mode === 'url' && <Field label="Page address *" className="sm:col-span-2" hint="Public pages only, e.g. pages of your website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></Field>}
         {mode === 'upload' && <Field label="File *" className="sm:col-span-2" hint="Text files up to 5 MB: .txt, .md, .html, .csv, .json. For PDF or Word, paste the text instead."><input type="file" accept=".txt,.md,.markdown,.html,.htm,.csv,.json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" /></Field>}
       </div>
       <div className="mt-3"><Checkbox label="Approved: the AI may use this with prospects" checked={approved} onChange={setApproved} /></div>
@@ -85,7 +85,7 @@ function AskPanel() {
           }
         }}
       >
-        <Input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. Does Appzeto Food support multiple branches?" maxLength={2000} />
+        <Input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. Does it support multiple branches?" maxLength={2000} />
         <Button type="submit" variant="primary" loading={busy} disabled={question.trim().length < 2}>Ask</Button>
       </form>
       {a && (
@@ -141,7 +141,7 @@ export default function KnowledgePage() {
     <>
       <PageHeader
         title="Knowledge base"
-        description="Approved documents are the only Appzeto facts the AI may state to prospects."
+        description="Approved documents are the only facts about your company the AI may state to prospects."
         actions={manage && (
           <>
             <ConfirmButton icon={<RefreshCw className="size-4" />} title="Sync product documents?" body="Creates or updates one document per catalogue item from its summary and features." confirmLabel="Sync" onConfirm={() => post('knowledge/sync-offerings', 'Product documents synced')}>Sync catalogue</ConfirmButton>

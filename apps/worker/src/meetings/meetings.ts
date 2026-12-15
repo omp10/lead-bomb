@@ -156,7 +156,8 @@ export async function bookMeeting(
   const busy = await busyIntervals(deps, cfg, new Date(slot.start.getTime() - 3_600_000), new Date(slot.end.getTime() + 3_600_000), existing?.id);
   if (busy.some((b) => overlaps(b, slot))) return reoffer('that time was just taken');
 
-  const title = renderTitle(cfg.titleTemplate, conv.lead.company.name);
+  const us = await deps.ai.settings.get('company.profile');
+  const title = renderTitle(cfg.titleTemplate, conv.lead.company.name, us.name);
   if (cfg.requireApprovalToBook && !input.approvedById) {
     // A move of an existing meeting needs no placeholder row: the approval points at that meeting.
     const meeting =
@@ -183,8 +184,8 @@ export async function bookMeeting(
 
   const calendar = await deps.channels.calendar(cfg.calendarId);
   const description = [
-    `Intro call between Appzeto and ${conv.lead.company.name}.`,
-    'Booked by Appzeto’s AI assistant after you picked this time. Reply to our message to change it.',
+    `Intro call between ${us.name} and ${conv.lead.company.name}.`,
+    `Booked by ${us.name}’s AI assistant after you picked this time. Reply to our message to change it.`,
   ].join('\n\n');
   let event;
   try {
@@ -338,7 +339,7 @@ export async function writeBriefing(deps: MeetingDeps, meetingId: string, agentR
   const res = await deps.ai.structured({
     route: 'background',
     operation: 'meeting.briefing',
-    instructions: `${UNTRUSTED_CONTENT_POLICY}\nWrite a pre-meeting briefing for an Appzeto sales rep. Use only the information given; write "unknown" rather than guessing. Short bullet points.`,
+    instructions: `${UNTRUSTED_CONTENT_POLICY}\nWrite a pre-meeting briefing for a sales rep at {{company}}, {{about}}. Use only the information given; write "unknown" rather than guessing. Short bullet points.`,
     input,
     schema: briefingSchema,
     schemaName: 'meeting_briefing',

@@ -1,3 +1,4 @@
+import { BOT_NAME } from '@appzeto/shared';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AiService, ImageInput } from '@appzeto/ai';
@@ -97,7 +98,7 @@ async function performAudit(
   const origin = new URL(homeUrl).origin;
 
   const robots = await loadRobots(get, origin);
-  if (robots.robots.isAllowed(homeUrl, 'AppzetoBot') === false) {
+  if (robots.robots.isAllowed(homeUrl, BOT_NAME) === false) {
     throw new AuditSkipped(robots.found === null ? `robots.txt could not be read (${robots.error ?? 'unknown'}); not auditing` : 'robots.txt disallows the home page');
   }
 
@@ -118,7 +119,7 @@ async function performAudit(
           }
         })
         .map((l) => ({ ...l, p: linkPriority(l) }))
-        .filter((l) => l.p >= 8 && robots.robots.isAllowed(l.href, 'AppzetoBot') !== false)
+        .filter((l) => l.p >= 8 && robots.robots.isAllowed(l.href, BOT_NAME) !== false)
         .sort((a, b) => b.p - a.p);
       const extra: PageMeasurement[] = [];
       const seen = new Set<string>();
@@ -298,6 +299,7 @@ async function performAudit(
   const persisted = await prisma.auditFinding.findMany({ where: { auditId }, include: { offering: { select: { name: true } } } });
   const keyByTitle = new Map(findings.map((f) => [f.title.slice(0, 300), f.key]));
   const html = renderReportHtml({
+    preparedBy: (await ai.settings.get('company.profile')).name,
     companyName: company.name,
     url: home.finalUrl,
     auditedAt: new Date(),

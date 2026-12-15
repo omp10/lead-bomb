@@ -13,6 +13,7 @@ import { HealthModule } from './health/health.controller';
 import { PrismaModule } from './infra/prisma.service';
 import { RedisModule } from './infra/redis.service';
 import { OfferingsModule } from './offerings/offerings.module';
+import { CaptureModule } from './capture/capture.module';
 import { SettingsModule } from './settings/settings.module';
 import { UsersModule } from './users/users.module';
 import { AiInfraModule } from './infra/ai.module';
@@ -68,6 +69,7 @@ export class AppModule {
         DemosModule,
         LearningModule,
         EnquiriesModule,
+        CaptureModule,
         AuditsModule,
         ScoringModule,
         ConversationsModule,

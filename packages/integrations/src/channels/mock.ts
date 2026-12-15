@@ -22,6 +22,9 @@ export class MockWhatsAppChannel implements WhatsAppChannel {
   async sendText() {
     return { externalId: `mock-wamid-${randomUUID()}`, isMock: true };
   }
+  async sendMedia() {
+    return { externalId: `mock-wamid-${randomUUID()}`, isMock: true };
+  }
   async sendTemplate() {
     return { externalId: `mock-wamid-${randomUUID()}`, isMock: true };
   }

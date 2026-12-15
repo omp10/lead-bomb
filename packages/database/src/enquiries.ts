@@ -1,4 +1,4 @@
-import { ENQUIRY_SOURCE_LABEL, type EnquirySourceId, normalizePhone, parseSetting, routeEnquiry, SETTINGS, websiteFromEmail } from '@appzeto/shared';
+import { countryFromPhone, ENQUIRY_SOURCE_LABEL, type EnquirySourceId, type FormRaw, normalizePhone, parseSetting, routeEnquiry, SETTINGS, websiteFromEmail } from '@appzeto/shared';
 import { upsertCompanyAndLead, upsertContact } from './crm';
 import type { DiscoverySource, PrismaClient } from './generated/prisma/client';
 import { notifyLeadOwners } from './messaging';
@@ -11,6 +11,8 @@ const LEAD_SOURCE: Record<EnquirySourceId, DiscoverySource> = {
   WEBHOOK: 'INBOUND',
   EMAIL: 'INBOUND',
   MANUAL: 'MANUAL',
+  WHATSAPP: 'INBOUND',
+  REFERRAL: 'INBOUND',
 };
 
 export async function enquiriesConfig(db: PrismaClient) {
@@ -43,7 +45,7 @@ export async function ingestEnquiry(db: PrismaClient, enquiryId: string) {
   const rules = agents.map((a) => cfg.routing.find((r) => r.agentKey === a.key) ?? { agentKey: a.key, keywords: [a.name.replace(/ agent$/i, ''), ...a.industries] });
   const agentKey = routeEnquiry([e.product, e.message].filter(Boolean).join(' '), rules, cfg.fallbackAgentKey);
   const agent = agents.find((a) => a.key === agentKey) ?? (agents.length === 1 ? agents[0]! : null);
-  const country = e.country || 'India';
+  const country = e.country || countryFromPhone(phone) || 'India';
   const campaigns = agent ? await db.campaign.findMany({ where: { agentId: agent.id, status: { in: ['ACTIVE', 'PAUSED'] } }, orderBy: { createdAt: 'asc' } }) : [];
   const sameCountry = campaigns.filter((c) => c.countries.some((x) => x.toLowerCase() === country.toLowerCase()));
   const campaign =
@@ -51,7 +53,10 @@ export async function ingestEnquiry(db: PrismaClient, enquiryId: string) {
 
   const label = ENQUIRY_SOURCE_LABEL[e.source as EnquirySourceId];
   const what = e.product || e.message?.slice(0, 80) || 'an enquiry';
-  const companyName = e.company?.trim() || `${e.name?.trim() || phone || e.email}${e.city ? ` (${e.city})` : ''}`;
+  // The last digits keep two people with the same name apart (companies are matched by name).
+  const person = e.name?.trim();
+  const hint = [e.city, person && phone ? phone.slice(-4) : null].filter(Boolean).join(', ');
+  const companyName = e.company?.trim() || `${person || phone || e.email}${hint ? ` (${hint})` : ''}`;
   const up = await upsertCompanyAndLead(
     db,
     { name: companyName, website: websiteFromEmail(e.email), city: e.city, country, address: e.state, phone },
@@ -63,6 +68,14 @@ export async function ingestEnquiry(db: PrismaClient, enquiryId: string) {
   await db.lead.update({ where: { id: up.leadId }, data: { nextActionAt: new Date(), ...(contactId && !lead.primaryContactId ? { primaryContactId: contactId } : {}) } });
   const requirement = [e.product, e.message].filter(Boolean).join(': ').slice(0, 500);
   if (requirement) await db.leadFact.create({ data: { leadId: up.leadId, key: 'requirement', value: requirement, confidence: 0.95, isVerified: true } });
+  const raw = (e.raw ?? {}) as Partial<FormRaw>;
+  if (raw.via === 'form' && raw.referrer) {
+    await db.leadFact.create({ data: { leadId: up.leadId, key: 'referred_by', value: raw.referrer.name, confidence: 1, isVerified: true } });
+  }
+  // They ticked "reply on WhatsApp" on our own form. An earlier opt-out is never overridden.
+  if (raw.via === 'form' && raw.whatsappOptIn && contactId) {
+    await db.contact.updateMany({ where: { id: contactId, consentStatus: 'UNKNOWN' }, data: { consentStatus: 'GRANTED', consentSource: 'Website enquiry form', consentAt: new Date() } });
+  }
   await db.enquiry.update({ where: { id: e.id }, data: { status: 'PROCESSED', leadId: up.leadId, agentKey: agent?.key ?? null, error: null } });
   await notifyLeadOwners(db, up.leadId, {
     type: 'lead.enquiry',

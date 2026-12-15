@@ -105,7 +105,7 @@ export async function runTeamCommand(deps: Deps, me: TeamMember, text: string): 
       const message = await prisma.$transaction(async (tx) => {
         if (!existing) await tx.demoLink.create({ data: { token, assetId: demo.id, leadId: chat.leadId, conversationId: chat.id } });
         return tx.message.create({
-          data: { conversationId: chat.id, direction: 'OUTBOUND', authorType: 'HUMAN', status: 'QUEUED', idempotencyKey: `human-${randomUUID()}`, body: `${DEMO_KIND_LABEL[demo.kind] ?? 'Demo'}: ${demo.title}\n${base}/api/v1/d/${token}`, meta: { kind: 'human', authorUserId: me.id, via: 'whatsapp-command' } },
+          data: { conversationId: chat.id, direction: 'OUTBOUND', authorType: 'HUMAN', status: 'QUEUED', idempotencyKey: `human-${randomUUID()}`, body: `${DEMO_KIND_LABEL[demo.kind] ?? 'Demo'}: ${demo.title}\n${base}/api/v1/d/${token}`, meta: { kind: 'human', authorUserId: me.id, via: 'whatsapp-command', attachDemoIds: [demo.id] } },
         });
       });
       await deps.outreachQueue.add('send', { messageId: message.id }, { jobId: `send-${message.id}`, priority: JOB_PRIORITY.CONVERSATION });

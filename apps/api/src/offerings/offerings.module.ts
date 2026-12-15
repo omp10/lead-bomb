@@ -4,7 +4,7 @@ import { PERMISSIONS } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
-import { ZodPipe } from '../common/zod';
+import { ZodPatchPipe, ZodPipe } from '../common/zod';
 import { PrismaService } from '../infra/prisma.service';
 
 const offeringSchema = z.object({
@@ -102,7 +102,7 @@ export class OfferingsController {
   @RequirePermissions(PERMISSIONS.OFFERINGS_MANAGE)
   update(
     @Param('id') id: string,
-    @Body(new ZodPipe(updateOfferingSchema)) body: z.infer<typeof updateOfferingSchema>,
+    @Body(new ZodPatchPipe(updateOfferingSchema)) body: z.infer<typeof updateOfferingSchema>,
     @CurrentUser() actor: AuthUser,
   ) {
     return this.offerings.update(id, body, actor.id);

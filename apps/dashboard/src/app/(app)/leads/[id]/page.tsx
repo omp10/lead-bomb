@@ -610,6 +610,7 @@ function DemosAndBrief({ lead }: { lead: Lead }) {
         <Card
           title={<span className="flex items-center gap-2">Project brief <Badge tone={b.completedAt ? 'green' : 'gray'}>{b.completeness}% known</Badge></span>}
           actions={
+            <>
             <Button
               size="sm"
               variant="secondary"
@@ -620,6 +621,8 @@ function DemosAndBrief({ lead }: { lead: Lead }) {
             >
               Copy brief
             </Button>
+            <a href={`/brief/${lead.id}`} target="_blank" rel="noreferrer" className="text-sm text-accent hover:underline">Print or PDF</a>
+            </>
           }
         >
           <dl className="space-y-1.5 text-sm">

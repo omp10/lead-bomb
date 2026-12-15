@@ -25,6 +25,7 @@ interface Enquiry {
   product: string | null;
   message: string | null;
   agentKey: string | null;
+  referredBy?: { name: string; phone: string } | null;
   createdAt: string;
   lead: { id: string; temperature: string; company: { name: string } } | null;
 }
@@ -91,6 +92,7 @@ export default function EnquiriesPage() {
                     {e.lead && e.lead.temperature !== 'UNSCORED' && <Badge tone={e.lead.temperature === 'HOT' ? 'red' : e.lead.temperature === 'WARM' ? 'amber' : 'gray'}>{label(e.lead.temperature)}</Badge>}
                   </div>
                   <div className="truncate text-xs text-fg-muted">{[e.product, e.name && e.name !== e.company ? e.name : null, e.city, ago(e.createdAt)].filter(Boolean).join(' · ')}</div>
+                  {e.referredBy && <div className="text-xs text-fg-muted">Referred by {e.referredBy.name}, {e.referredBy.phone}</div>}
                   {e.error && <div className="text-xs text-red-600 dark:text-red-400">{e.error}</div>}
                 </div>
                 {e.phone && (

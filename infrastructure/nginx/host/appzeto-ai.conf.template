@@ -64,6 +64,13 @@ server {
         proxy_pass http://azai_dashboard;
     }
 
+    # Demo videos and PDFs (the API allows 16 MB)
+    location = /bff/demos/file {
+        client_max_body_size 17m;
+        limit_req zone=azai_app burst=60 nodelay;
+        proxy_pass http://azai_dashboard;
+    }
+
     location / {
         limit_req zone=azai_app burst=60 nodelay;
         proxy_pass http://azai_dashboard;
@@ -88,6 +95,11 @@ server {
     }
     location ^~ /api/v1/d/ {
         limit_req zone=azai_public burst=10 nodelay;
+        proxy_pass http://azai_api;
+    }
+    # Chat link, website button, enquiry and referral forms
+    location ^~ /api/v1/p/ {
+        limit_req zone=azai_public burst=20 nodelay;
         proxy_pass http://azai_api;
     }
     # Claude (MCP): read-only, needs a personal access key

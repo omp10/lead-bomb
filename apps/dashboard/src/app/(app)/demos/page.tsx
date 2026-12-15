@@ -14,6 +14,8 @@ interface DemoAsset {
   title: string;
   description: string;
   url: string;
+  fileKey: string | null;
+  fileName: string | null;
   offeringSlugs: string[];
   desk: 'ALL' | 'INDIA' | 'INTERNATIONAL';
   clientName: string | null;
@@ -38,7 +40,7 @@ const DESKS = [
 const PORTFOLIO = new Set(['PORTFOLIO', 'CASE_STUDY']);
 
 type Draft = Omit<DemoAsset, 'id' | 'sent' | 'opened'>;
-const blank: Draft = { kind: 'PLAY_STORE', title: '', description: '', url: '', offeringSlugs: [], desk: 'ALL', clientName: null, industry: null, result: null, isActive: true, sortOrder: 0 };
+const blank: Draft = { kind: 'PLAY_STORE', title: '', description: '', url: '', fileKey: null, fileName: null, offeringSlugs: [], desk: 'ALL', clientName: null, industry: null, result: null, isActive: true, sortOrder: 0 };
 
 export default function DemosPage() {
   const can = useCan();
@@ -96,13 +98,14 @@ export default function DemosPage() {
                 )}
                 <div className="flex flex-wrap gap-1">
                   {a.offeringSlugs.length ? a.offeringSlugs.map((s) => <Badge key={s}>{names.get(s) ?? s}</Badge>) : <Badge>All products</Badge>}
+                  {(a.fileKey || /\.(pdf|mp4)(\?|$)/i.test(a.url)) && <Badge tone="green">Sent as a file on WhatsApp</Badge>}
                   {a.desk !== 'ALL' && <Badge tone="amber">{a.desk === 'INDIA' ? 'India only' : 'International only'}</Badge>}
                 </div>
                 <div className="flex items-center justify-between border-t border-line pt-2 text-sm">
                   <span className="text-fg-muted">
                     Sent to {a.sent} lead{a.sent === 1 ? '' : 's'} · opened by {a.opened}
                   </span>
-                  <a href={a.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-accent hover:underline">
+                  <a href={a.url || `/bff/demos/${a.id}/file`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-accent hover:underline">
                     Open <ExternalLink className="size-3" />
                   </a>
                 </div>
@@ -153,6 +156,23 @@ function DemoDialog({ id, initial, offerings, onClose, onSaved }: { id: string |
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const portfolio = PORTFOLIO.has(d.kind);
 
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 16 * 1024 * 1024) return setError('The file is larger than 16 MB, the most WhatsApp accepts for a video. Compress it, or use a YouTube link.');
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await api.post<{ fileKey: string; fileName: string }>('demos/file', fd);
+      setD((x) => ({ ...x, fileKey: r.fileKey, fileName: r.fileName }));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -178,7 +198,7 @@ function DemoDialog({ id, initial, offerings, onClose, onSaved }: { id: string |
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" loading={busy} onClick={save} disabled={!d.title.trim() || !d.url.trim() || d.description.trim().length < 5}>
+          <Button variant="primary" loading={busy} onClick={save} disabled={!d.title.trim() || (!d.url.trim() && !d.fileKey) || d.description.trim().length < 5}>
             Save
           </Button>
         </>
@@ -194,9 +214,18 @@ function DemoDialog({ id, initial, offerings, onClose, onSaved }: { id: string |
         <Field label="Title" className="sm:col-span-2">
           <Input value={d.title} maxLength={120} onChange={(e) => set('title', e.target.value)} placeholder="Food ordering: customer app" />
         </Field>
-        <Field label="Link" hint="A public https:// link: Play Store, App Store, YouTube, a demo site or a PDF." className="sm:col-span-2">
+        <Field label="Link" hint="A public https:// link: Play Store, App Store, YouTube, a demo site or a PDF. Leave empty if you upload a file." className="sm:col-span-2">
           <Input value={d.url} maxLength={1000} onChange={(e) => set('url', e.target.value)} placeholder="https://play.google.com/store/apps/details?id=..." />
         </Field>
+        <Field label="Or upload the file" hint="MP4 video or PDF, up to 16 MB. It is sent into the WhatsApp chat itself; by email the prospect gets a link. If you also give a link above, the tracked link opens that." className="sm:col-span-2">
+          <input type="file" accept="video/mp4,application/pdf" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} className="block w-full text-sm" />
+        </Field>
+        {d.fileKey && (
+          <p className="flex items-center gap-3 text-sm sm:col-span-2">
+            <span>File: {d.fileName}</span>
+            <button type="button" className="text-accent hover:underline" onClick={() => setD((x) => ({ ...x, fileKey: null, fileName: null }))}>Remove file</button>
+          </p>
+        )}
         <Field label="What the agent may say about it" hint="One or two sentences. Only state what is true." className="sm:col-span-2">
           <Textarea rows={2} maxLength={500} value={d.description} onChange={(e) => set('description', e.target.value)} />
         </Field>

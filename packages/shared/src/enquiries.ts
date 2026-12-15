@@ -5,7 +5,7 @@ import { z } from 'zod';
  * Pure helpers shared by the API and worker.
  */
 
-export const ENQUIRY_SOURCES = ['INDIAMART', 'JUSTDIAL', 'SULEKHA', 'WEBSITE', 'WEBHOOK', 'EMAIL', 'MANUAL'] as const;
+export const ENQUIRY_SOURCES = ['INDIAMART', 'JUSTDIAL', 'SULEKHA', 'WEBSITE', 'WEBHOOK', 'EMAIL', 'MANUAL', 'WHATSAPP', 'REFERRAL'] as const;
 export type EnquirySourceId = (typeof ENQUIRY_SOURCES)[number];
 
 export const ENQUIRY_SOURCE_LABEL: Record<EnquirySourceId, string> = {
@@ -16,6 +16,8 @@ export const ENQUIRY_SOURCE_LABEL: Record<EnquirySourceId, string> = {
   WEBHOOK: 'n8n / webhook',
   EMAIL: 'Email',
   MANUAL: 'Added by hand',
+  WHATSAPP: 'WhatsApp chat',
+  REFERRAL: 'Referral',
 };
 
 export interface EnquiryFields {
@@ -144,3 +146,12 @@ export function websiteFromEmail(email?: string | null): string | null {
   if (!d || FREE_MAIL.has(d) || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) return null;
   return `https://${d}/`;
 }
+
+const DIAL_CODES: [string, string][] = [
+  ['+971', 'United Arab Emirates'], ['+966', 'Saudi Arabia'], ['+974', 'Qatar'], ['+965', 'Kuwait'], ['+973', 'Bahrain'], ['+968', 'Oman'], ['+977', 'Nepal'], ['+880', 'Bangladesh'],
+  ['+234', 'Nigeria'], ['+254', 'Kenya'], ['+353', 'Ireland'], ['+20', 'Egypt'], ['+27', 'South Africa'], ['+33', 'France'], ['+34', 'Spain'], ['+39', 'Italy'], ['+31', 'Netherlands'],
+  ['+44', 'United Kingdom'], ['+49', 'Germany'], ['+60', 'Malaysia'], ['+61', 'Australia'], ['+62', 'Indonesia'], ['+63', 'Philippines'], ['+64', 'New Zealand'], ['+65', 'Singapore'],
+  ['+66', 'Thailand'], ['+84', 'Vietnam'], ['+91', 'India'], ['+92', 'Pakistan'], ['+94', 'Sri Lanka'], ['+1', 'United States'],
+];
+/** Best guess from the dialling code (+1 is also Canada); null when we do not know it. */
+export const countryFromPhone = (e164: string | null | undefined) => (e164 ? (DIAL_CODES.find(([c]) => e164.startsWith(c))?.[1] ?? null) : null);

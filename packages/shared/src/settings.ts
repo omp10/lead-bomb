@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EVENTS_DEFAULT, eventsConfigSchema } from './team';
+import { CAPTURE_DEFAULT, captureConfigSchema } from './capture';
 import { COMPANY_DEFAULT, companyProfileSchema } from './company';
 import { DESKS_DEFAULT, desksConfigSchema } from './desks';
 import { TESTS_DEFAULT, testsConfigSchema } from './ab-tests';
@@ -295,6 +296,8 @@ export const SETTINGS = {
     schema: enquiriesConfigSchema,
     default: ENQUIRIES_DEFAULT,
   },
+  /** Chat button, QR code, enquiry and referral forms (Setup → Integrations) */
+  'capture.config': { schema: captureConfigSchema, default: CAPTURE_DEFAULT },
   /** Only India is on until an admin switches a country on in Settings → Markets. */
   'markets.config': {
     schema: marketsConfigSchema,

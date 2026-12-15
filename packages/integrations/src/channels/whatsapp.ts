@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { ChannelError, type WhatsAppChannel } from './types';
+import { ChannelError, type WhatsAppChannel, type WhatsAppMedia } from './types';
 
 /** Meta WhatsApp Cloud API. */
 export class WhatsAppCloudChannel implements WhatsAppChannel {
@@ -23,6 +23,11 @@ export class WhatsAppCloudChannel implements WhatsAppChannel {
 
   sendText(toE164: string, body: string) {
     return this.post({ messaging_product: 'whatsapp', recipient_type: 'individual', to: toE164.replace(/^\+/, ''), type: 'text', text: { body, preview_url: false } });
+  }
+
+  sendMedia(toE164: string, m: WhatsAppMedia) {
+    const media = m.type === 'video' ? { video: { link: m.link, caption: m.caption } } : { document: { link: m.link, caption: m.caption, filename: m.filename } };
+    return this.post({ messaging_product: 'whatsapp', recipient_type: 'individual', to: toE164.replace(/^\+/, ''), type: m.type, ...media });
   }
 
   sendTemplate(toE164: string, name: string, language: string, bodyParams: string[]) {

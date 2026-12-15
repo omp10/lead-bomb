@@ -82,3 +82,33 @@ export const DEMO_KIND_LABEL: Record<string, string> = {
   PORTFOLIO: 'Portfolio',
   CASE_STUDY: 'Case study',
 };
+
+export interface MediaAttachment {
+  type: 'video' | 'document';
+  link: string;
+  filename: string;
+  caption: string;
+}
+
+/** WhatsApp accepts videos up to 16 MB; the same limit is used for PDFs. */
+export const MAX_DEMO_FILE_BYTES = 16 * 1024 * 1024;
+
+/** A PDF or MP4 can go into the chat itself. Store pages and YouTube links cannot, so they stay links. */
+export function demoAttachment(d: { title: string; url: string; fileKey: string | null; fileName: string | null }, base: string, token: string): MediaAttachment | null {
+  let path = d.fileKey ?? '';
+  if (!path) {
+    try {
+      path = new URL(d.url).pathname;
+    } catch {
+      return null;
+    }
+  }
+  const ext = /\.(pdf|mp4)$/i.exec(path)?.[1]?.toLowerCase();
+  if (!ext) return null;
+  return {
+    type: ext === 'mp4' ? 'video' : 'document',
+    link: d.fileKey ? `${base.replace(/\/+$/, '')}/api/v1/d/${token}/file` : d.url,
+    filename: d.fileName ?? `${d.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'demo'}.${ext}`,
+    caption: d.title,
+  };
+}

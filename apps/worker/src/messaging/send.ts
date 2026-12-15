@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
-import { ChannelError } from '@appzeto/integrations';
-import { countrySpellings, HOME_COUNTRY, inSendWindow, inWhatsAppServiceWindow, isFreeMailbox, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
+import { ChannelError, type WhatsAppChannel } from '@appzeto/integrations';
+import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
 import { sendTimeWindow } from '../learning/ab-tests';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
@@ -28,6 +28,8 @@ export interface MessageMeta {
   channelMock?: boolean;
   guardrails?: unknown;
   followUpId?: string;
+  /** Demos whose file should also be sent into a WhatsApp chat, after the text with the tracked link */
+  attachDemoIds?: string[];
   [k: string]: unknown;
 }
 
@@ -228,8 +230,30 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
         }
       }
     });
-    return { sent: true, externalId, channel: conv.channel, mock: channelIsMock };
+    // The text already carries the link, so a file that cannot be sent never fails or repeats the message.
+    const attachments = isWhatsApp && meta.attachDemoIds?.length && inWhatsAppServiceWindow(conv.lastInboundAt) ? await sendDemoFiles(deps, waChannel!, contact.phoneE164!, lead.id, meta.attachDemoIds) : [];
+    if (attachments.length) await prisma.message.update({ where: { id: msg.id }, data: { meta: { ...meta, rfcMessageId, channelMock: channelIsMock, attachments } as Prisma.InputJsonValue } });
+    return { sent: true, externalId, channel: conv.channel, mock: channelIsMock, ...(attachments.length ? { attachments } : {}) };
   } finally {
     await releaseConversationLock(prisma, conv.id, lock);
   }
+}
+
+/** Sends the video or PDF of each demo into the chat. Store pages and YouTube links have no file and are skipped. */
+async function sendDemoFiles(deps: SendDeps, channel: WhatsAppChannel, to: string, leadId: string, assetIds: string[]) {
+  const out: { title: string; sent: boolean; error?: string }[] = [];
+  if (!channel.sendMedia) return out;
+  const links = await deps.prisma.demoLink.findMany({ where: { leadId, assetId: { in: assetIds } }, include: { asset: true } });
+  for (const l of links) {
+    const media = demoAttachment(l.asset, deps.env.API_PUBLIC_URL, l.token);
+    if (!media) continue;
+    try {
+      await channel.sendMedia(to, media);
+      out.push({ title: l.asset.title, sent: true });
+    } catch (err) {
+      deps.log.warn({ leadId, assetId: l.assetId, err: (err as Error).message }, 'demo file not sent');
+      out.push({ title: l.asset.title, sent: false, error: (err as Error).message.slice(0, 300) });
+    }
+  }
+  return out;
 }

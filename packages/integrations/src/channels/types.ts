@@ -49,6 +49,15 @@ export interface WhatsAppChannel {
   readonly isMock: boolean;
   sendText(toE164: string, body: string): Promise<{ externalId: string; isMock: boolean }>;
   sendTemplate(toE164: string, name: string, language: string, bodyParams: string[]): Promise<{ externalId: string; isMock: boolean }>;
+  /** A video or PDF by public link, inside the 24-hour window. Missing when the provider cannot do it. */
+  sendMedia?(toE164: string, media: WhatsAppMedia): Promise<{ externalId: string; isMock: boolean }>;
+}
+
+export interface WhatsAppMedia {
+  type: 'video' | 'document';
+  link: string;
+  filename: string;
+  caption: string;
 }
 
 export class ChannelError extends Error {

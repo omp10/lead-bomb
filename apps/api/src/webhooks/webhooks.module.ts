@@ -25,16 +25,12 @@ import { CALENDAR_SCOPES, exchangeGoogleCode, googleAuthUrl, parseWhatsAppWebhoo
 import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, parseSetting, PERMISSIONS, QUEUES, SETTINGS, safeEqual, verifyUnsubscribeToken } from '@appzeto/shared';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
+import { esc, page } from '../common/public-page';
 import { ENV } from '../config/env.module';
 import { QueueService } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
 import { RedisService } from '../infra/redis.service';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const page = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>body{font-family:system-ui,Arial,sans-serif;max-width:480px;margin:12vh auto;padding:0 20px;color:#222;line-height:1.5}button{font:inherit;padding:10px 18px;border-radius:6px;border:1px solid #333;background:#222;color:#fff;cursor:pointer}</style>
-</head><body><h1 style="font-size:22px">${esc(title)}</h1>${body}</body></html>`;
 const maskEmail = (e: string) => e.replace(/^(.)(.*)(@.*)$/, (_, a: string, b: string, c: string) => `${a}${'•'.repeat(Math.min(b.length, 6))}${c}`);
 const STATUS_RANK: Record<string, number> = { SENT: 1, DELIVERED: 2, READ: 3 };
 

@@ -1318,7 +1318,11 @@ model DemoAsset {
   title         String
   /// One or two sentences the agent may say about it
   description   String
+  /// Public link; empty when only a file was uploaded
   url           String
+  /// Uploaded PDF or MP4 in storage/demos (content hash + extension)
+  fileKey       String?
+  fileName      String?
   /// Offerings it demonstrates; empty = any
   offeringSlugs String[]
   desk          DemoDesk @default(ALL)
@@ -1485,6 +1489,8 @@ enum EnquirySource {
   WEBHOOK
   EMAIL
   MANUAL
+  WHATSAPP
+  REFERRAL
 }
 
 enum EnquiryStatus {

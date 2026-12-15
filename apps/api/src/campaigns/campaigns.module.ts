@@ -4,7 +4,7 @@ import { JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
-import { ZodPipe } from '../common/zod';
+import { ZodPatchPipe, ZodPipe } from '../common/zod';
 import { QueueService } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
 
@@ -175,7 +175,7 @@ export class CampaignsController {
 
   @Patch(':id')
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_MANAGE)
-  update(@Param('id') id: string, @Body(new ZodPipe(updateSchema)) body: z.infer<typeof updateSchema>, @CurrentUser() user: AuthUser) {
+  update(@Param('id') id: string, @Body(new ZodPatchPipe(updateSchema)) body: z.infer<typeof updateSchema>, @CurrentUser() user: AuthUser) {
     return this.campaigns.update(id, body, user.id);
   }
 

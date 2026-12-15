@@ -2,11 +2,11 @@ import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNT
 import { demosForLead } from '../learning/ab-tests';
 import { onProspectMessage } from './signals';
 import { runTeamCommand } from '../team/commands';
-import { enquiriesConfig, notifyLeadOwners, teamMember, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
-import { receiveEnquiry } from '../enquiries/enquiries';
+import { enquiriesConfig, findSuppression, notifyLeadOwners, teamMember, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { processEnquiry, receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
-import { checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import { countryFromPhone, checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -85,6 +85,15 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
       const r = await receiveEnquiry(deps, { source: sender.source, externalId: p.externalId || ev.id, raw: { text: `${p.subject ?? ''}\n\n${p.text}`.slice(0, 20_000), from: p.from } });
       return finish('PROCESSED', r.duplicate ? 'Enquiry email already received' : `Enquiry email from ${sender.domain}`);
     }
+  }
+  // ── Someone new wrote to our WhatsApp number (chat button, QR code, an ad): a lead ──
+  if (!conv && p.channel === 'WHATSAPP' && (await deps.ai.settings.get('capture.config')).newChatsBecomeLeads) {
+    const optOut = detectOptOut(p.text, (await deps.ai.settings.get('outreach.policy')).optOutPhrases);
+    if (optOut) {
+      await suppressContact(prisma, { phoneE164: p.from }, 'OPT_OUT_REPLY', `"${optOut}" from a number without a lead`);
+      return finish('PROCESSED', `opt-out ("${optOut}")`);
+    }
+    if (!(await findSuppression(prisma, { phoneE164: p.from }))) conv = await openNewChat(deps, p);
   }
   if (!conv) {
     // No lead is created from unsolicited inbound mail: a person decides.
@@ -193,6 +202,38 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
   }
   await deps.conversationQueue.add('reply', { conversationId: fullConv.id, messageId: message.id }, { jobId: `reply-${message.id}`, delay: REPLY_DEBOUNCE_MS, priority: 1 });
   return finish('PROCESSED', 'AI reply queued', { messageId: message.id });
+}
+
+/**
+ * First WhatsApp message from an unknown number: creates the lead the same way as any other
+ * enquiry, then the conversation the AI answers in. One enquiry per number, so two quick
+ * messages (or a retry) cannot create two leads.
+ */
+async function openNewChat(deps: ConversationDeps, p: NormalizedInbound) {
+  const { prisma } = deps;
+  const key = { source_externalId: { source: 'WHATSAPP' as const, externalId: `chat-${p.from}` } };
+  const where = { channel_externalThreadId: { channel: 'WHATSAPP' as const, externalThreadId: p.from } };
+  let enquiry;
+  try {
+    enquiry = await prisma.enquiry.create({ data: { source: 'WHATSAPP', externalId: `chat-${p.from}`, raw: { text: p.text.slice(0, 20_000) }, name: p.fromName?.slice(0, 100) ?? null, phone: p.from, country: countryFromPhone(p.from), message: p.text.slice(0, 4_000) } });
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'P2002') throw err;
+    enquiry = await prisma.enquiry.findUniqueOrThrow({ where: key });
+    // Another message from them is creating the lead right now: this job is retried in a few seconds.
+    if (!enquiry.leadId && Date.now() - enquiry.updatedAt.getTime() < 20_000) throw new Error('Their first message is still being added');
+    if (!enquiry.leadId) enquiry = await prisma.enquiry.update({ where: { id: enquiry.id }, data: { status: 'RECEIVED', error: null } });
+  }
+  if (!enquiry.leadId) await processEnquiry(deps, enquiry.id);
+  const { leadId } = await prisma.enquiry.findUniqueOrThrow({ where: { id: enquiry.id }, select: { leadId: true } });
+  if (!leadId) return null;
+  const contact = await prisma.contact.findFirst({ where: { phoneE164: p.from, company: { leads: { some: { id: leadId } } } } });
+  if (!contact) return null;
+  try {
+    return await prisma.conversation.create({ data: { leadId, contactId: contact.id, channel: 'WHATSAPP', externalThreadId: p.from, mode: 'AI', status: 'OPEN' } });
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'P2002') throw err;
+    return prisma.conversation.findUnique({ where });
+  }
 }
 
 /** Pulls new Gmail inbox messages (polling instead of Pub/Sub keeps the VPS setup simple). */
@@ -586,6 +627,8 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   // Demo links are added by us (never written by the AI): tracked, one per asset per lead.
   const base = deps.env?.API_PUBLIC_URL?.replace(/\/+$/, '');
   const chosen = base ? [...new Set(proposal.demoIds)].map((id) => demos.find((d) => d.id === id)).filter((d): d is NonNullable<typeof d> => Boolean(d)).slice(0, 2) : [];
+  // A file goes into the chat once; sharing the same demo again repeats only the link.
+  const newFiles = chosen.filter((d) => !sentAssets.has(d.id)).map((d) => d.id);
   for (const d of chosen) {
     const existing = lead.demoLinks.find((l) => l.assetId === d.id);
     const token = existing?.token ?? randomBytes(18).toString('base64url');
@@ -607,7 +650,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const handover = HANDOVER_INTENTS.has(proposal.intent);
   const approvalType = ESCALATE_INTENTS[proposal.intent] ?? 'OTHER';
 
-  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons, ...(meetingProposal ? { meetingProposal } : {}) };
+  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons, ...(newFiles.length ? { attachDemoIds: newFiles } : {}), ...(meetingProposal ? { meetingProposal } : {}) };
   const message = await prisma.$transaction(async (tx) => {
     const m = await tx.message.create({
       data: {

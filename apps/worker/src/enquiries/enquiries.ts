@@ -32,7 +32,7 @@ const parsedSchema = z.object({
 });
 
 /** Free text (an enquiry email, a pasted SMS) → fields. The text is untrusted: only data is extracted. */
-async function parseText(deps: EnquiryDeps, text: string) {
+async function parseText(deps: Pick<EnquiryDeps, 'ai'>, text: string) {
   const found = extractContacts(text);
   const res = await deps.ai.structured({
     route: 'background',
@@ -61,7 +61,7 @@ async function parseText(deps: EnquiryDeps, text: string) {
 }
 
 /** Parses (when needed) and ingests one enquiry, then queues research and scoring for its lead. */
-export async function processEnquiry(deps: EnquiryDeps, enquiryId: string) {
+export async function processEnquiry(deps: Omit<EnquiryDeps, 'env'>, enquiryId: string) {
   const e = await deps.prisma.enquiry.findUnique({ where: { id: enquiryId } });
   if (!e || e.status !== 'RECEIVED') return { skipped: `enquiry is ${e?.status ?? 'gone'}` };
   const raw = (e.raw ?? {}) as { text?: string };

@@ -2,7 +2,7 @@ import { Body, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Prisma } from '@appzeto/database';
-import { type ApiEnv, ENQUIRY_SOURCES, JOB_PRIORITY, PERMISSIONS, parseIndiaMartLead, QUEUES, safeEqual } from '@appzeto/shared';
+import { type ApiEnv, captureUrls, ENQUIRY_SOURCES, type FormRaw, JOB_PRIORITY, PERMISSIONS, parseIndiaMartLead, QUEUES, safeEqual } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -89,16 +89,17 @@ export class EnquiriesService {
     return r;
   }
 
-  list(q: z.infer<typeof listQuery>) {
-    return this.prisma.db.enquiry.findMany({
+  async list(q: z.infer<typeof listQuery>) {
+    const rows = await this.prisma.db.enquiry.findMany({
       where: q.status ? { status: q.status as never } : {},
       orderBy: { createdAt: 'desc' },
       take: q.limit,
       select: {
-        id: true, source: true, status: true, error: true, name: true, company: true, phone: true, email: true, city: true, product: true, message: true, agentKey: true, createdAt: true,
+        id: true, source: true, status: true, error: true, name: true, company: true, phone: true, email: true, city: true, product: true, message: true, agentKey: true, createdAt: true, raw: true,
         lead: { select: { id: true, temperature: true, company: { select: { name: true } } } },
       },
     });
+    return rows.map(({ raw, ...e }) => ({ ...e, referredBy: e.source === 'REFERRAL' ? ((raw as Partial<FormRaw> | null)?.referrer ?? null) : null }));
   }
 
   async retry(id: string, user: AuthUser) {
@@ -128,6 +129,7 @@ export class EnquiriesService {
       },
       webhook: { configured: Boolean(this.env.ENQUIRY_WEBHOOK_TOKEN), url: `${base}/api/v1/webhooks/enquiries` },
       instagram: { configured: Boolean(this.env.INSTAGRAM_ACCESS_TOKEN && this.env.INSTAGRAM_BUSINESS_ID && this.env.INSTAGRAM_GRAPH_API_VERSION) },
+      capture: captureUrls(base),
       last30Days: Object.fromEntries(counts.map((c) => [c.source, c._count._all])),
     };
   }
@@ -178,5 +180,5 @@ export class EnquiriesController {
   }
 }
 
-@Module({ controllers: [EnquiriesController], providers: [EnquiriesService] })
+@Module({ controllers: [EnquiriesController], providers: [EnquiriesService], exports: [EnquiriesService] })
 export class EnquiriesModule {}

@@ -201,3 +201,18 @@ Common codes: `400` validation, `401` not signed in / bad token, `403` missing p
 - **Morning report.** Once a day per sales rep, in the app and, with an approved template, on WhatsApp.
 - **Events.** `events.config` posts `lead.created`, `lead.ultra_hot`, `meeting.booked` and `deal.won` to an https address, signed and retried. See `infrastructure/n8n/README.md`.
 - **Claude (MCP).** `POST /api/v1/mcp`, stateless, with a personal key from Setup → My settings. Tools: `my_day`, `hot_leads`, `search_leads`, `get_lead`, `meetings`. Read-only and limited to the leads the key's owner can see.
+
+## Public pages (chat button, QR code, forms)
+
+No sign-in. Set up in Setup → Integrations → "Chat button, QR code and forms" (`capture.config`).
+
+| Path | What it does |
+| --- | --- |
+| `GET /api/v1/p/chat` | Opens WhatsApp with a typed greeting, or the enquiry form while no number is set. The button and QR code use it, so the number can change after printing. |
+| `GET /api/v1/p/widget.js` | Script for a floating chat button: `<script src=".../api/v1/p/widget.js" async></script>` |
+| `GET, POST /api/v1/p/contact` | Enquiry form. Ticking the WhatsApp box is stored as an opt-in. |
+| `GET, POST /api/v1/p/refer` | Referral form. The friend must have agreed; no WhatsApp opt-in is recorded. |
+
+Entries become leads the same way as IndiaMART enquiries. At most `dailyFormLimit` are accepted in 24 hours.
+
+Demo files (PDF or MP4, up to 16 MB) are uploaded with `POST /api/v1/demos/file` and served at `/api/v1/d/<token>/file`.

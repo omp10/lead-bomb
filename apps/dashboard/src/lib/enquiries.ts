@@ -7,5 +7,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   WEBHOOK: 'n8n / webhook',
   EMAIL: 'Email',
   MANUAL: 'Added by hand',
+  WHATSAPP: 'WhatsApp chat',
+  REFERRAL: 'Referral',
 };
 export const PASTE_SOURCES = ['JUSTDIAL', 'SULEKHA', 'INDIAMART', 'EMAIL', 'MANUAL'] as const;

@@ -210,6 +210,8 @@ No sign-in. Set up in Setup → Integrations → "Chat button, QR code and forms
 | --- | --- |
 | `GET /api/v1/p/chat` | Opens WhatsApp with a typed greeting, or the enquiry form while no number is set. The button and QR code use it, so the number can change after printing. |
 | `GET /api/v1/p/widget.js` | Script for a floating chat button: `<script src=".../api/v1/p/widget.js" async></script>` |
+| `GET /api/v1/p/webchat` | Chat window where the AI answers (off until switched on in Integrations). The button opens it inside the visitor's page. |
+| `POST /api/v1/p/webchat/start`, `POST .../send`, `GET .../messages` | Used by the chat window. `start` returns a token for that one chat, sent back in `x-chat-token`; only its hash is stored. `messages?seen=<version>` waits up to 25 seconds for news. Limits: `dailyFormLimit` new chats and forms a day, 60 messages a day per chat. |
 | `GET, POST /api/v1/p/contact` | Enquiry form. Ticking the WhatsApp box is stored as an opt-in. |
 | `GET, POST /api/v1/p/refer` | Referral form. The friend must have agreed; no WhatsApp opt-in is recorded. |
 

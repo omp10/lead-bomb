@@ -42,7 +42,7 @@ interface Msg {
 }
 interface Conversation {
   id: string;
-  channel: 'EMAIL' | 'WHATSAPP';
+  channel: 'EMAIL' | 'WHATSAPP' | 'WEBCHAT';
   status: string;
   mode: 'AI' | 'HUMAN' | 'PAUSED';
   subject: string | null;
@@ -140,7 +140,7 @@ function Composer({ conv }: { conv: Conversation }) {
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={closed ? 'This conversation is closed.' : `Reply by ${conv.channel === 'WHATSAPP' ? 'WhatsApp' : 'email'}…`}
+        placeholder={closed ? 'This conversation is closed.' : conv.channel === 'WEBCHAT' ? 'Reply in the chat window…' : `Reply by ${conv.channel === 'WHATSAPP' ? 'WhatsApp' : 'email'}…`}
         disabled={closed || busy}
         rows={3}
         maxLength={5000}
@@ -149,7 +149,7 @@ function Composer({ conv }: { conv: Conversation }) {
         }}
       />
       <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="text-xs text-fg-muted">{takesOver && !closed ? 'Sending takes this conversation over from the AI. ' : ''}Ctrl+Enter to send.</span>
+        <span className="text-xs text-fg-muted">{takesOver && !closed ? 'Sending takes this conversation over from the AI. ' : ''}{conv.channel === 'WEBCHAT' ? 'They see it only while the chat is open on their screen, so call or email them if they have left. ' : ''}Ctrl+Enter to send.</span>
         <Button type="submit" variant="primary" size="sm" icon={<Send className="size-3.5" />} loading={busy} disabled={closed || !text.trim()}>
           Send
         </Button>
@@ -221,7 +221,7 @@ export default function ConversationPage() {
         <div className="min-w-0 flex-1">
           <Link href={`/leads/${c.lead.id}`} className="block truncate text-sm font-semibold hover:underline">{c.lead.company.name}</Link>
           <div className="truncate text-xs text-fg-muted">
-            {c.contact?.fullName ? `${c.contact.fullName} · ` : ''}{c.channel === 'WHATSAPP' ? c.contact?.phoneE164 : c.contact?.email}{c.subject ? ` · ${c.subject}` : ''}
+            {c.contact?.fullName ? `${c.contact.fullName} · ` : ''}{c.channel === 'WEBCHAT' ? ['Website chat', c.contact?.phoneE164, c.contact?.email].filter(Boolean).join(' · ') : c.channel === 'WHATSAPP' ? c.contact?.phoneE164 : c.contact?.email}{c.subject ? ` · ${c.subject}` : ''}
           </div>
         </div>
         <Badge tone={statusTone(c.mode)}>{c.mode === 'AI' ? 'AI replying' : c.mode === 'HUMAN' ? `Person${c.humanOwner ? `: ${c.humanOwner.name}` : ''}` : 'Paused'}</Badge>

@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Mail, MessageCircle } from 'lucide-react';
+import { Globe, Mail, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
@@ -13,7 +13,7 @@ import { label, statusTone, tempTone } from '@/lib/labels';
 
 interface ConversationRow {
   id: string;
-  channel: 'EMAIL' | 'WHATSAPP';
+  channel: 'EMAIL' | 'WHATSAPP' | 'WEBCHAT';
   status: string;
   mode: 'AI' | 'HUMAN' | 'PAUSED';
   subject: string | null;
@@ -47,7 +47,7 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
         <div className="space-y-2 border-b border-line p-3">
           <h1 className="text-base font-semibold">Inbox</h1>
           <div className="grid grid-cols-2 gap-1.5">
-            <Select aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)} options={[{ value: '', label: 'All channels' }, { value: 'EMAIL', label: 'Email' }, { value: 'WHATSAPP', label: 'WhatsApp' }]} className="h-8 text-xs" />
+            <Select aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)} options={[{ value: '', label: 'All channels' }, { value: 'EMAIL', label: 'Email' }, { value: 'WHATSAPP', label: 'WhatsApp' }, { value: 'WEBCHAT', label: 'Website chat' }]} className="h-8 text-xs" />
             <Select aria-label="Handled by" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: '', label: 'AI + people' }, { value: 'AI', label: 'AI' }, { value: 'HUMAN', label: 'Person' }, { value: 'PAUSED', label: 'Paused' }]} className="h-8 text-xs" />
             <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Any status' }, { value: 'OPEN', label: 'Open' }, { value: 'WAITING_PROSPECT', label: 'Waiting' }, { value: 'CLOSED', label: 'Closed' }]} className="col-span-2 h-8 text-xs" />
           </div>
@@ -73,7 +73,7 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
                       className={clsx('block border-b border-line px-3 py-2.5 hover:bg-muted/60', params.id === c.id && 'bg-muted')}
                     >
                       <div className="flex items-center gap-2">
-                        {c.channel === 'WHATSAPP' ? <MessageCircle className="size-3.5 text-emerald-500" aria-label="WhatsApp" /> : <Mail className="size-3.5 text-fg-muted" aria-label="Email" />}
+                        {c.channel === 'WHATSAPP' ? <MessageCircle className="size-3.5 text-emerald-500" aria-label="WhatsApp" /> : c.channel === 'WEBCHAT' ? <Globe className="size-3.5 text-sky-500" aria-label="Website chat" /> : <Mail className="size-3.5 text-fg-muted" aria-label="Email" />}
                         <span className={clsx('flex-1 truncate text-sm', awaiting ? 'font-semibold' : 'font-medium')}>{c.lead.company.name}</span>
                         <span className="text-[11px] text-fg-subtle">{ago(c.lastMessageAt)}</span>
                       </div>

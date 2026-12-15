@@ -30,6 +30,8 @@ export interface ConversationDeps {
 }
 
 const REPLY_DEBOUNCE_MS = 15_000;
+/** Someone watching a chat window will not wait as long */
+const WEBCHAT_DEBOUNCE_MS = 3_000;
 const HISTORY_MESSAGES = 12;
 const SUMMARISE_AFTER = 16;
 
@@ -65,7 +67,8 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
   let conv = p.threadId ? await prisma.conversation.findUnique({ where: { channel_externalThreadId: { channel: p.channel, externalThreadId: p.threadId } } }) : null;
   const fromEmail = p.channel === 'EMAIL' ? normalizeEmail(p.from) : null;
   if (!conv) {
-    const contact = await prisma.contact.findFirst({
+    // A website visitor's details are unproven: they never lead to an existing contact.
+    const contact = p.channel === 'WEBCHAT' ? null : await prisma.contact.findFirst({
       where: p.channel === 'EMAIL' ? { emailNormalized: fromEmail ?? '__none__' } : { phoneE164: p.from },
       orderBy: { updatedAt: 'desc' },
     });
@@ -95,6 +98,10 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     }
     if (!(await findSuppression(prisma, { phoneE164: p.from }))) conv = await openNewChat(deps, p);
   }
+  if (!conv && p.channel === 'WEBCHAT') {
+    if (!p.visitor) throw new Error('Their first message is still being added');
+    conv = await openWebChat(deps, p);
+  }
   if (!conv) {
     // No lead is created from unsolicited inbound mail: a person decides.
     const admins = await prisma.user.findMany({ where: { isActive: true, role: { permissions: { some: { permission: { key: PERMISSIONS.SETTINGS_MANAGE } } } } }, select: { id: true } });
@@ -112,7 +119,7 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
   const automated = p.channel === 'EMAIL' ? classifyAutomated(p.from, p.subject ?? '', p.headers) : null;
   // A reply from another address at the same company is fine; from anywhere else it is flagged and never auto-answered.
   const senderVerified =
-    p.channel === 'WHATSAPP'
+    p.channel === 'WEBCHAT' ? true : p.channel === 'WHATSAPP'
       ? contact?.phoneE164 === p.from
       : Boolean(fromEmail && (fromEmail === contact?.emailNormalized || (lead.company.domain && registrableDomain(fromEmail.split('@')[1]) === lead.company.domain)));
   const ownText = p.channel === 'EMAIL' ? stripQuotedReply(p.text) : p.text;
@@ -174,6 +181,10 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
   // ── Opt-out: deterministic, before any AI ──
   const policy = await deps.ai.settings.get('outreach.policy');
   const optOut = detectOptOut(ownText, policy.optOutPhrases);
+  if (optOut && p.channel === 'WEBCHAT') {
+    await stopWebChat(prisma, fullConv);
+    return finish('PROCESSED', `opt-out ("${optOut}")`, { messageId: message.id });
+  }
   if (optOut) {
     await suppressContact(prisma, p.channel === 'EMAIL' ? { email: contact?.email ?? fromEmail } : { phoneE164: p.from }, 'OPT_OUT_REPLY', `"${optOut}" in message ${message.id}`);
     await notifyLeadOwners(prisma, lead.id, { type: 'outreach.opt_out', title: `${lead.company.name} opted out`, body: `They wrote "${ownText.slice(0, 200)}". All contact has stopped.` });
@@ -200,7 +211,7 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     }
     return finish('PROCESSED', `recorded for a person (${humanReason})`, { messageId: message.id });
   }
-  await deps.conversationQueue.add('reply', { conversationId: fullConv.id, messageId: message.id }, { jobId: `reply-${message.id}`, delay: REPLY_DEBOUNCE_MS, priority: 1 });
+  await deps.conversationQueue.add('reply', { conversationId: fullConv.id, messageId: message.id }, { jobId: `reply-${message.id}`, delay: p.channel === 'WEBCHAT' ? WEBCHAT_DEBOUNCE_MS : REPLY_DEBOUNCE_MS, priority: 1 });
   return finish('PROCESSED', 'AI reply queued', { messageId: message.id });
 }
 
@@ -234,6 +245,33 @@ async function openNewChat(deps: ConversationDeps, p: NormalizedInbound) {
     if ((err as { code?: string }).code !== 'P2002') throw err;
     return prisma.conversation.findUnique({ where });
   }
+}
+
+/**
+ * First message of a website chat. The visitor's phone and email are only claims, so this always
+ * makes a new lead (see ingestEnquiry) and the reply engine sees nothing but this chat.
+ */
+async function openWebChat(deps: ConversationDeps, p: NormalizedInbound) {
+  const { prisma } = deps;
+  const externalId = `chat-${p.threadId}`;
+  const found = await prisma.enquiry.findUnique({ where: { source_externalId: { source: 'WEBCHAT', externalId } } });
+  const enquiry =
+    found ??
+    (await prisma.enquiry.create({
+      data: { source: 'WEBCHAT', externalId, raw: { via: 'form', form: 'chat' }, name: p.fromName, phone: p.visitor!.phone, email: p.visitor!.email, message: p.text.slice(0, 1_000) },
+    }));
+  if (!enquiry.leadId) await processEnquiry(deps, enquiry.id);
+  const { leadId } = await prisma.enquiry.findUniqueOrThrow({ where: { id: enquiry.id }, select: { leadId: true } });
+  if (!leadId) return null;
+  const { primaryContactId } = await prisma.lead.findUniqueOrThrow({ where: { id: leadId }, select: { primaryContactId: true } });
+  return prisma.conversation.create({ data: { leadId, contactId: primaryContactId, channel: 'WEBCHAT', externalThreadId: p.threadId, mode: 'AI', status: 'OPEN' } });
+}
+
+/** "Stop" in a website chat ends this chat and this lead. It does not block the address they typed, which may be someone else's. */
+async function stopWebChat(prisma: PrismaClient, conv: { id: string; contactId: string | null; leadId: string }) {
+  if (conv.contactId) await prisma.contact.update({ where: { id: conv.contactId }, data: { consentStatus: 'WITHDRAWN' } });
+  await prisma.conversation.update({ where: { id: conv.id }, data: { status: 'CLOSED' } });
+  await prisma.lead.update({ where: { id: conv.leadId }, data: { stage: 'LOST', aiPaused: true } });
 }
 
 /** Pulls new Gmail inbox messages (polling instead of Pub/Sub keeps the VPS setup simple). */
@@ -457,6 +495,13 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     },
   });
   const lead = conv.lead;
+  if (conv.channel === 'WEBCHAT') {
+    // We cannot prove who is typing. Only what was said in this chat may reach the AI, even if a
+    // person later linked calls, emails or meetings to the same lead.
+    const own = new Set((await prisma.message.findMany({ where: { conversationId }, select: { id: true } })).map((m) => m.id));
+    lead.facts = lead.facts.filter((f) => f.sourceMessageId && own.has(f.sourceMessageId));
+    if (await prisma.conversation.count({ where: { leadId: lead.id, id: { not: conversationId } } })) lead.projectBrief = null;
+  }
   const ctx = { agentRunId, leadId: lead.id, campaignId: lead.campaign?.id };
 
   // ── Re-check state: things may have changed during the debounce ──
@@ -505,7 +550,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const examples = await approvedExamples(prisma, lead.campaign?.agent?.id, lead.company.city);
 
   const open = await openProposal(prisma, conversationId);
-  const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
+  const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, ...(conv.channel === 'WEBCHAT' ? { contactId: conv.contactId } : {}), status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
   // The language of their latest message wins; a very short one ("ok") falls back to what we know.
   const detected = detectLanguage(latestInbound.body);
   const replyLanguage: ChatLanguage = detected.confidence >= 0.6 ? detected.language : ((conv.contact?.language as ChatLanguage | null) ?? detected.language);
@@ -578,6 +623,10 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   }
 
   // ── Intents handled without a reply ──
+  if (proposal.intent === 'opt_out' && conv.channel === 'WEBCHAT') {
+    await stopWebChat(prisma, conv);
+    return { intent: proposal.intent, action: 'chat closed' };
+  }
   if (proposal.intent === 'opt_out') {
     await suppressContact(prisma, conv.channel === 'EMAIL' ? { email: conv.contact?.email } : { phoneE164: conv.contact?.phoneE164 }, 'OPT_OUT_REPLY', `AI-classified opt-out in message ${latestInbound.id}`);
     await notifyLeadOwners(prisma, lead.id, { type: 'outreach.opt_out', title: `${lead.company.name} opted out`, body: latestInbound.body.slice(0, 300) });
@@ -610,8 +659,8 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   }
 
   // ── Decide: send, or route to a person ──
-  const channel = conv.channel === 'WHATSAPP' ? await deps.channels.whatsapp() : await deps.channels.email();
-  const violations = checkGuardrails(proposal.reply, { approvedText, maxLength: conv.channel === 'WHATSAPP' ? 1_200 : 2_000, allowedLinkHosts: companyHosts(await deps.ai.settings.get('company.profile')) });
+  const channel = conv.channel === 'WEBCHAT' ? { isMock: false } : conv.channel === 'WHATSAPP' ? await deps.channels.whatsapp() : await deps.channels.email();
+  const violations = checkGuardrails(proposal.reply, { approvedText, maxLength: conv.channel === 'EMAIL' ? 2_000 : 1_200, allowedLinkHosts: companyHosts(await deps.ai.settings.get('company.profile')) });
   const reasons = [
     ESCALATE_INTENTS[proposal.intent] ? `Intent: ${proposal.intent.replace('_', ' ')}` : null,
     proposal.escalate.needed ? `AI asked for help: ${proposal.escalate.reason || 'no reason given'}` : null,
@@ -641,7 +690,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     if (slots.length) {
       const tz = prospectTimezone(conv.contact?.timezone, cfg);
       meetingProposal = { slots: slots.map((sl) => ({ start: sl.start.toISOString(), end: sl.end.toISOString() })), timezone: tz };
-      replyBody = `${replyBody}${proposalBlock(slots, tz, conv.channel)}`;
+      replyBody = `${replyBody}${proposalBlock(slots, tz, replyLanguage)}`;
     } else {
       reasons.push('Prospect wants a meeting but there are no free slots in working hours');
     }

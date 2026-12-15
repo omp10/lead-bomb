@@ -11,7 +11,7 @@ import { QueueService } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
 
 const inboxQuery = z.object({
-  channel: z.enum(['EMAIL', 'WHATSAPP']).optional(),
+  channel: z.enum(['EMAIL', 'WHATSAPP', 'WEBCHAT']).optional(),
   mode: z.enum(['AI', 'HUMAN', 'PAUSED']).optional(),
   status: z.enum(['OPEN', 'WAITING_PROSPECT', 'CLOSED']).optional(),
   mine: z.enum(['true', 'false']).optional(),
@@ -308,6 +308,7 @@ export class ConversationsService {
     if (this.env.NODE_ENV === 'production') throw new NotFoundException();
     const conv = await this.prisma.db.conversation.findFirst({ where: { id, ...this.viaLead(user) }, include: { contact: true } });
     if (!conv) throw new NotFoundException('Conversation not found');
+    if (conv.channel === 'WEBCHAT') throw new ConflictException('Use the chat window itself to test a website chat');
     const externalId = `mock-${randomUUID()}`;
     const lastOut = await this.prisma.db.message.findFirst({ where: { conversationId: id, direction: 'OUTBOUND', status: { in: ['SENT', 'DELIVERED', 'READ'] } }, orderBy: { createdAt: 'desc' } });
     const ourId = (lastOut?.meta as { rfcMessageId?: string } | null)?.rfcMessageId ?? null;

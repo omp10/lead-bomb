@@ -126,16 +126,16 @@ function pickSpaced(free: Interval[], count: number, gapMs: number): Interval[] 
 }
 
 /** "Tue 16 Dec, 11:00–11:30 IST" style label in the prospect's time zone. */
-export function formatSlot(slot: Interval, timeZone: string): string {
-  const day = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(slot.start);
+export function formatSlot(slot: Interval, timeZone: string, language?: string | null): string {
+  const day = new Intl.DateTimeFormat(language === 'ar' ? 'ar-AE-u-nu-latn-ca-gregory' : 'en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(slot.start);
   const time = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
   const tzName = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(slot.start).find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
-  return `${day}, ${time(slot.start)}–${time(slot.end)} ${tzName === 'GMT+5:30' ? 'IST' : tzName}`;
+  return `${day}${language === 'ar' ? '،' : ','} ${time(slot.start)}–${time(slot.end)} ${tzName === 'GMT+5:30' ? 'IST' : tzName}`;
 }
 
 /** Numbered list appended (by code, never by the model) to the message offering slots. */
-export function formatSlotList(slots: Interval[], timeZone: string): string {
-  return slots.map((s, i) => `${i + 1}) ${formatSlot(s, timeZone)}`).join('\n');
+export function formatSlotList(slots: Interval[], timeZone: string, language?: string | null): string {
+  return slots.map((s, i) => `${i + 1}) ${formatSlot(s, timeZone, language)}`).join('\n');
 }
 
 /** True when two intervals overlap. */

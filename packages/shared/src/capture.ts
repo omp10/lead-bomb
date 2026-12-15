@@ -16,7 +16,9 @@ export const captureConfigSchema = z.object({
   referralReward: z.string().trim().min(3).max(200).nullable(),
   /** A WhatsApp message from a number we do not know becomes a lead and gets an answer */
   newChatsBecomeLeads: z.boolean(),
-  /** Most form entries accepted in 24 hours (stops spam from using up the AI budget) */
+  /** The website button opens a chat window where the AI answers, instead of WhatsApp or the form */
+  webChat: z.boolean().default(false),
+  /** Most form entries and new website chats accepted in 24 hours (stops spam from using up the AI budget) */
   dailyFormLimit: z.number().int().min(1).max(5_000),
 });
 export type CaptureConfig = z.infer<typeof captureConfigSchema>;
@@ -27,12 +29,13 @@ export const CAPTURE_DEFAULT: CaptureConfig = {
   referralForm: true,
   referralReward: null,
   newChatsBecomeLeads: true,
+  webChat: false,
   dailyFormLimit: 100,
 };
 
 export const captureUrls = (apiPublicUrl: string) => {
   const p = `${apiPublicUrl.replace(/\/+$/, '')}/api/v1/p`;
-  return { chat: `${p}/chat`, contact: `${p}/contact`, refer: `${p}/refer`, widget: `${p}/widget.js` };
+  return { chat: `${p}/chat`, contact: `${p}/contact`, refer: `${p}/refer`, widget: `${p}/widget.js`, webchat: `${p}/webchat` };
 };
 
 /** WhatsApp's own click-to-chat link; null when no number is set. */
@@ -43,6 +46,11 @@ export const whatsappChatUrl = (c: Pick<CaptureConfig, 'whatsappNumber' | 'greet
 export function widgetScript(chatUrl: string, whatsapp: boolean) {
   const label = whatsapp ? 'Chat on WhatsApp' : 'Contact us';
   return `(function(){var d=document;function add(){if(d.getElementById('engine-chat-button'))return;var a=d.createElement('a');a.id='engine-chat-button';a.href=${JSON.stringify(chatUrl)};a.target='_blank';a.rel='noopener noreferrer';a.textContent=${JSON.stringify(label)};a.style.cssText='position:fixed;right:20px;bottom:20px;z-index:2147483000;background:${whatsapp ? '#128c4b' : '#1f2937'};color:#fff;font:600 15px/1 system-ui,Arial,sans-serif;padding:14px 20px;border-radius:999px;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)';d.body.appendChild(a)}if(d.body)add();else d.addEventListener('DOMContentLoaded',add)})();`;
+}
+
+/** The button that opens the chat window inside the visitor's page. The chat itself runs in a frame from our address. */
+export function chatWidgetScript(webchatUrl: string) {
+  return `(function(){var d=document;function add(){if(d.getElementById('engine-chat-button'))return;var b=d.createElement('button'),f=null,open=false;b.id='engine-chat-button';b.type='button';b.textContent='Chat with us';b.setAttribute('aria-expanded','false');b.style.cssText='position:fixed;right:20px;bottom:20px;z-index:2147483001;background:#1f2937;color:#fff;border:0;cursor:pointer;font:600 15px/1 system-ui,Arial,sans-serif;padding:14px 20px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25)';b.onclick=function(){open=!open;if(!f){f=d.createElement('iframe');f.src=${JSON.stringify(webchatUrl)};f.title='Chat';f.style.cssText='position:fixed;right:20px;bottom:76px;z-index:2147483000;width:370px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 100px);border:1px solid #d1d5db;border-radius:12px;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.25)';d.body.appendChild(f)}f.style.display=open?'block':'none';b.textContent=open?'Close chat':'Chat with us';b.setAttribute('aria-expanded',String(open))};d.body.appendChild(b)}if(d.body)add();else d.addEventListener('DOMContentLoaded',add)})();`;
 }
 
 const text = (max: number) => z.string().trim().max(max).default('');
@@ -66,10 +74,18 @@ export const referralFormSchema = z
   })
   .refine(reachable, "Please enter a valid phone number or email for your friend");
 
+/** Opening a website chat: who they are and their first message. */
+export const webChatStartSchema = z
+  .object({ name: z.string().trim().min(2, 'Please enter your name').max(100), message: z.string().trim().min(2, 'Please type a message').max(1_000), ...contactFields })
+  .refine(reachable, 'Please enter a valid phone number (with country code if outside India) or email');
+export const webChatMessageSchema = z.object({ message: z.string().trim().min(1).max(1_000) });
+/** Messages one visitor may send in 24 hours */
+export const WEBCHAT_DAILY_MESSAGES = 60;
+
 /** Kept with a form enquiry; written only by our own public forms. */
 export interface FormRaw {
   via: 'form';
-  form: 'contact' | 'refer';
+  form: 'contact' | 'refer' | 'chat';
   whatsappOptIn?: boolean;
   referrer?: { name: string; phone: string };
 }

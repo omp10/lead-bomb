@@ -13,9 +13,10 @@ interface Capture {
   referralForm: boolean;
   referralReward: string | null;
   newChatsBecomeLeads: boolean;
+  webChat: boolean;
   dailyFormLimit: number;
 }
-interface Urls { chat: string; contact: string; refer: string; widget: string }
+interface Urls { chat: string; contact: string; refer: string; widget: string; webchat: string }
 
 /** A printable QR code as SVG text, with the quiet border scanners need. */
 function qrSvg(text: string) {
@@ -62,13 +63,13 @@ export function CaptureCard() {
       setBusy(false);
     }
   };
-  const working = Boolean(saved.whatsappNumber || saved.contactForm);
+  const working = Boolean(saved.whatsappNumber || saved.contactForm || saved.webChat);
 
   return (
     <Card title="Chat button, QR code and forms">
       <div className="space-y-4 text-sm">
         <p className="text-fg-muted">Let buyers contact you first. Every chat and form becomes a lead, and the owner is told at once.</p>
-        {!saved.whatsappNumber && saved.contactForm && <Notice tone="gray">No WhatsApp number yet, so the button and QR code open your enquiry form. Add the number later and printed codes keep working.</Notice>}
+        {!saved.whatsappNumber && saved.contactForm && !saved.webChat && <Notice tone="gray">No WhatsApp number yet, so the button and QR code open your enquiry form. Add the number later and printed codes keep working.</Notice>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="WhatsApp number" hint="Use the number connected to this engine. Chats to any other number are not answered here.">
             <Input value={d.whatsappNumber ?? ''} onChange={(e) => set('whatsappNumber', e.target.value)} placeholder="+919876543210" />
@@ -82,6 +83,8 @@ export function CaptureCard() {
         </div>
         <div className="flex flex-col gap-2">
           <Checkbox label="New WhatsApp chats become leads and get an answer" checked={d.newChatsBecomeLeads} onChange={(v) => set('newChatsBecomeLeads', v)} />
+          <Checkbox label="Website button opens a chat window where the AI answers" checked={d.webChat} onChange={(v) => set('webChat', v)} />
+          {d.webChat && <p className="pl-6 text-fg-muted">Needs the AI key: without it, every reply waits for a person. Visitors give a name and a phone number or email before they chat.</p>}
           <Checkbox label="Enquiry form is open" checked={d.contactForm} onChange={(v) => set('contactForm', v)} />
           <Checkbox label="Referral form is open" checked={d.referralForm} onChange={(v) => set('referralForm', v)} />
         </div>
@@ -108,6 +111,7 @@ export function CaptureCard() {
           </div>
         )}
         <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {saved.webChat && <a className="text-accent hover:underline" href={urls.webchat} target="_blank" rel="noreferrer">Open the chat window</a>}
           {saved.contactForm && <a className="text-accent hover:underline" href={urls.contact} target="_blank" rel="noreferrer">Open the enquiry form</a>}
           {saved.referralForm && <a className="text-accent hover:underline" href={urls.refer} target="_blank" rel="noreferrer">Open the referral form</a>}
         </div>

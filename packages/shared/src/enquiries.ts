@@ -5,7 +5,7 @@ import { z } from 'zod';
  * Pure helpers shared by the API and worker.
  */
 
-export const ENQUIRY_SOURCES = ['INDIAMART', 'JUSTDIAL', 'SULEKHA', 'WEBSITE', 'WEBHOOK', 'EMAIL', 'MANUAL', 'WHATSAPP', 'REFERRAL'] as const;
+export const ENQUIRY_SOURCES = ['INDIAMART', 'JUSTDIAL', 'SULEKHA', 'WEBSITE', 'WEBHOOK', 'EMAIL', 'MANUAL', 'WHATSAPP', 'REFERRAL', 'WEBCHAT'] as const;
 export type EnquirySourceId = (typeof ENQUIRY_SOURCES)[number];
 
 export const ENQUIRY_SOURCE_LABEL: Record<EnquirySourceId, string> = {
@@ -18,6 +18,7 @@ export const ENQUIRY_SOURCE_LABEL: Record<EnquirySourceId, string> = {
   MANUAL: 'Added by hand',
   WHATSAPP: 'WhatsApp chat',
   REFERRAL: 'Referral',
+  WEBCHAT: 'Website chat',
 };
 
 export interface EnquiryFields {

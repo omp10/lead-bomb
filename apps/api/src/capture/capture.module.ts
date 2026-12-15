@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Inject, Injectable, Module, Post, Res } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { Prisma } from '@appzeto/database';
-import { type ApiEnv, captureUrls, contactFormSchema, type FormRaw, normalizePhone, referralFormSchema, whatsappChatUrl, widgetScript } from '@appzeto/shared';
+import { type ApiEnv, captureUrls, chatWidgetScript, contactFormSchema, type FormRaw, normalizePhone, referralFormSchema, whatsappChatUrl, widgetScript } from '@appzeto/shared';
 import type { Response } from 'express';
 import { Public } from '../common/auth.decorators';
 import { esc, page } from '../common/public-page';
@@ -11,6 +11,7 @@ import { EnquiriesModule, EnquiriesService } from '../enquiries/enquiries.module
 import { PrismaService } from '../infra/prisma.service';
 import { SettingsModule } from '../settings/settings.module';
 import { SettingsService } from '../settings/settings.service';
+import { WebChatModule } from './webchat.module';
 
 /**
  * Public pages that let a buyer start the conversation: the WhatsApp chat link (button and QR
@@ -39,14 +40,16 @@ export class CaptureService {
     return this.settings.get('capture.config');
   }
 
-  /** Where the button and QR code lead: WhatsApp, or the form until a number is set. */
+  /** Where the chat link and QR code lead: WhatsApp, else the chat window, else the form. */
   async chatTarget() {
     const cfg = await this.config();
-    return whatsappChatUrl(cfg) ?? (cfg.contactForm ? captureUrls(this.env.API_PUBLIC_URL).contact : null);
+    const urls = captureUrls(this.env.API_PUBLIC_URL);
+    return whatsappChatUrl(cfg) ?? (cfg.webChat ? urls.webchat : cfg.contactForm ? urls.contact : null);
   }
 
   async widget() {
     const cfg = await this.config();
+    if (cfg.webChat) return chatWidgetScript(captureUrls(this.env.API_PUBLIC_URL).webchat);
     if (!cfg.whatsappNumber && !cfg.contactForm) return '/* chat button is off */';
     return widgetScript(captureUrls(this.env.API_PUBLIC_URL).chat, Boolean(cfg.whatsappNumber));
   }
@@ -186,5 +189,5 @@ export class CaptureController {
   }
 }
 
-@Module({ imports: [EnquiriesModule, SettingsModule], controllers: [CaptureController], providers: [CaptureService] })
+@Module({ imports: [EnquiriesModule, SettingsModule, WebChatModule], controllers: [CaptureController], providers: [CaptureService] })
 export class CaptureModule {}

@@ -65,7 +65,9 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
 
   // ── Compliance gates ──
   if (!contact) return reject('No contact on this conversation');
-  const suppressed = await findSuppression(prisma, { email: contact.email, phoneE164: contact.phoneE164, domain: lead.company.domain });
+  // A website chat answers the person who is typing right now; blocks are about contacting an address or number.
+  const isWebChat = conv.channel === 'WEBCHAT';
+  const suppressed = isWebChat ? null : await findSuppression(prisma, { email: contact.email, phoneE164: contact.phoneE164, domain: lead.company.domain });
   if (suppressed) return reject(`Suppressed (${suppressed.reason})`);
   if (contact.consentStatus === 'WITHDRAWN') return reject('Contact withdrew consent');
   // A draft a person approved may go out even after the thread was handed to a human.
@@ -73,16 +75,18 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   if (isAi && !humanApproved && conv.mode !== 'AI') return reject(`A person handles this conversation (mode ${conv.mode})`);
   if (isAi && !humanApproved && lead.aiPaused) return reject('AI is paused for this lead');
   if (conv.mode === 'PAUSED') return reject('Conversation is paused');
-  if (lead.stage === 'DISQUALIFIED' || lead.stage === 'LOST') return reject(`Lead is ${lead.stage}`);
+  if ((lead.stage === 'DISQUALIFIED' && !isWebChat) || lead.stage === 'LOST') return reject(`Lead is ${lead.stage}`);
 
   const isWhatsApp = conv.channel === 'WHATSAPP';
-  const emailChannel = isWhatsApp ? null : await deps.channels.email();
+  const emailChannel = isWhatsApp || isWebChat ? null : await deps.channels.email();
   const waChannel = isWhatsApp ? await deps.channels.whatsapp() : null;
-  const channelIsMock = (emailChannel ?? waChannel)!.isMock;
+  const channelIsMock = (emailChannel ?? waChannel)?.isMock ?? false;
   // Text from the mock AI must never reach a real person unless someone approved it.
   if (isAi && meta.aiMock && !channelIsMock && !meta.approvedById) return reject('Mock AI text cannot be sent on a real channel without human approval');
 
-  if (!isWhatsApp) {
+  if (isWebChat) {
+    // Nothing to check: the message appears in the visitor's chat window.
+  } else if (!isWhatsApp) {
     if (!contact.email) return reject('Contact has no email address');
     if (contact.emailStatus === 'BOUNCED' || contact.emailStatus === 'INVALID') return reject(`Email address is ${contact.emailStatus}`);
   } else {
@@ -183,6 +187,8 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
         externalId = result.externalId;
         threadId = result.threadId;
         rfcMessageId = result.rfcMessageId;
+      } else if (isWebChat) {
+        externalId = `webchat-${msg.id}`; // the window fetches it from the API
       } else {
         const firstAi = (await prisma.message.count({ where: { conversationId: conv.id, authorType: 'AI', status: { in: ['SENT', 'DELIVERED', 'READ'] } } })) === 0;
         const r = inWhatsAppServiceWindow(conv.lastInboundAt)

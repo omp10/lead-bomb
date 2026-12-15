@@ -294,6 +294,7 @@ enum IntegrationProvider {
   WHATSAPP
   LINKEDIN
   X
+  WEBCHAT
 }
 
 enum IntegrationStatus {
@@ -1491,6 +1492,7 @@ enum EnquirySource {
   MANUAL
   WHATSAPP
   REFERRAL
+  WEBCHAT
 }
 
 enum EnquiryStatus {

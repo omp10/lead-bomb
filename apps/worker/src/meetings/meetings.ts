@@ -3,7 +3,7 @@ import { suggestExample } from '../learning/learning';
 import { UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { emitEvent, notifyLeadOwners, type Prisma, type PrismaClient } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
-import { formatSlot, formatSlotList, generateSlots, type Interval, isValidTimeZone, JOB_PRIORITY, type MeetingsConfig, overlaps, renderTitle } from '@appzeto/shared';
+import { fixedText, formatSlot, generateSlots, type Interval, isValidTimeZone, JOB_PRIORITY, type MeetingsConfig, overlaps, renderTitle } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -55,8 +55,8 @@ export async function availableSlots(deps: MeetingDeps, cfg: MeetingsConfig, now
 }
 
 /** Text appended by code (never written by the model) so the times are always correct. */
-export function proposalBlock(slots: Interval[], tz: string, channel: string): string {
-  return `\n\nHere are a few times that work for us (${tz.replace('_', ' ')} time):\n${formatSlotList(slots, tz)}\n\n${channel === 'WHATSAPP' ? 'Reply with the number' : 'Just reply with the number'} that suits you, or suggest another time.`;
+export function proposalBlock(slots: Interval[], tz: string, language?: string | null): string {
+  return `\n\n${fixedText(language).slots(slots, tz)}`;
 }
 
 /** The most recent slots we offered in this conversation that have not been booked. */
@@ -94,7 +94,7 @@ async function queueMessage(
 }
 
 /** A person (or the AI flow) offers slots in a conversation. */
-export async function proposeMeeting(deps: MeetingDeps, conversationId: string, opts: { requestedById?: string; intro?: string } = {}) {
+export async function proposeMeeting(deps: MeetingDeps, conversationId: string, opts: { requestedById?: string; unavailable?: string } = {}) {
   const cfg = await deps.ai.settings.get('meetings.config');
   const conv = await deps.prisma.conversation.findUniqueOrThrow({ where: { id: conversationId }, include: { contact: true, lead: { select: { id: true, company: { select: { name: true } } } } } });
   if (conv.status === 'CLOSED' || conv.mode === 'PAUSED') return { skipped: `conversation is ${conv.status === 'CLOSED' ? 'closed' : 'paused'}` };
@@ -105,7 +105,8 @@ export async function proposeMeeting(deps: MeetingDeps, conversationId: string, 
     return { skipped: 'no free slots' };
   }
   const name = conv.contact?.fullName?.split(/\s+/)[0];
-  const body = `${opts.intro ?? `Hi${name ? ` ${name}` : ''}, happy to set up a short call.`}${proposalBlock(slots, tz, conv.channel)}`;
+  const t = fixedText(conv.contact?.language);
+  const body = `${opts.unavailable ? t.slotGone(opts.unavailable) : t.offerCall(name)}${proposalBlock(slots, tz, conv.contact?.language)}`;
   const id = await queueMessage(
     deps,
     conversationId,
@@ -146,7 +147,7 @@ export async function bookMeeting(
 
   const tz = proposal.timezone;
   const reoffer = async (why: string) => {
-    const r = await proposeMeeting(deps, conv.id, { intro: `Sorry, ${why}. Here are the next available times.` });
+    const r = await proposeMeeting(deps, conv.id, { unavailable: why });
     return { reoffered: why, ...r };
   };
   if (slot.start.getTime() < Date.now() + 30 * 60_000) return reoffer('that time has already passed');
@@ -240,11 +241,12 @@ export async function bookMeeting(
   await markProposalUsed(prisma, proposalMsg!.id);
   const name = conv.contact?.fullName?.split(/\s+/)[0];
   const when = formatSlot(slot, tz);
+  const t = fixedText(conv.contact?.language);
   const body = [
-    `${name ? `Thanks ${name}! ` : 'Thanks! '}${existing ? 'Your call has been moved to' : 'You’re booked for'} ${when}.`,
-    event.meetLink ? `Join with Google Meet: ${event.meetLink}` : '',
-    conv.contact?.email ? `A calendar invite is on its way to ${conv.contact.email}.` : '',
-    'If you need to change the time, just reply here.',
+    t.booked(name, Boolean(existing), formatSlot(slot, tz, conv.contact?.language)),
+    event.meetLink ? t.meetLink(event.meetLink) : '',
+    conv.contact?.email ? t.invite(conv.contact.email) : '',
+    t.changeTime,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -281,10 +283,11 @@ export async function scheduleReminders(deps: MeetingDeps, meetingId: string, st
 export async function sendReminder(deps: MeetingDeps, data: { meetingId: string; startsAt: string; hours: number }) {
   const m = await deps.prisma.meeting.findUnique({ where: { id: data.meetingId }, include: { lead: { select: { company: { select: { name: true } } } } } });
   if (!m || !ACTIVE_MEETING_STATUSES.includes(m.status as never) || m.startsAt.toISOString() !== data.startsAt) return { skipped: 'meeting moved or cancelled' };
-  const conv = await deps.prisma.conversation.findFirst({ where: { leadId: m.leadId, contactId: m.contactId ?? undefined, status: { not: 'CLOSED' } }, orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } } });
-  const when = formatSlot({ start: m.startsAt, end: m.endsAt }, m.prospectTimezone ?? 'Asia/Kolkata');
+  const conv = await deps.prisma.conversation.findFirst({ where: { leadId: m.leadId, contactId: m.contactId ?? undefined, status: { not: 'CLOSED' } }, orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } }, include: { contact: { select: { language: true } } } });
   if (conv) {
-    const body = `A quick reminder of our call ${data.hours >= 20 ? 'tomorrow' : 'soon'}: ${when}.${m.meetLink ? `\n\nJoin with Google Meet: ${m.meetLink}` : ''}\n\nIf the time no longer works, just reply here.`;
+    const t = fixedText(conv.contact?.language);
+    const when = formatSlot({ start: m.startsAt, end: m.endsAt }, m.prospectTimezone ?? 'Asia/Kolkata', conv.contact?.language);
+    const body = [t.reminder(data.hours >= 20, when), m.meetLink ? t.meetLink(m.meetLink) : '', t.changeTime].filter(Boolean).join('\n\n');
     await queueMessage(deps, conv.id, body, { kind: 'meeting_reminder', meetingId: m.id }, `reminder-${m.id}-${data.hours}-${m.startsAt.getTime()}`, 'SYSTEM');
   }
   if (data.hours <= 2) {
@@ -368,10 +371,10 @@ export async function cancelMeetingEvent(deps: MeetingDeps, data: { meetingId: s
   if (!m || m.status !== 'CANCELLED') return { skipped: 'meeting is not cancelled' };
   if (m.calendarEventId) await (await deps.channels.calendar(cfg.calendarId)).cancelEvent(m.calendarEventId);
   if (data.notifyProspect) {
-    const conv = await deps.prisma.conversation.findFirst({ where: { leadId: m.leadId, contactId: m.contactId ?? undefined, status: { not: 'CLOSED' } }, orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } } });
+    const conv = await deps.prisma.conversation.findFirst({ where: { leadId: m.leadId, contactId: m.contactId ?? undefined, status: { not: 'CLOSED' } }, orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } }, include: { contact: { select: { language: true } } } });
     if (conv) {
-      const when = formatSlot({ start: m.startsAt, end: m.endsAt }, m.prospectTimezone ?? 'Asia/Kolkata');
-      await queueMessage(deps, conv.id, `We have had to cancel our call on ${when}. Sorry for the inconvenience. Reply here and we will find a new time.`, { kind: 'meeting_cancelled', meetingId: m.id }, `cancelled-${m.id}`, 'SYSTEM');
+      const when = formatSlot({ start: m.startsAt, end: m.endsAt }, m.prospectTimezone ?? 'Asia/Kolkata', conv.contact?.language);
+      await queueMessage(deps, conv.id, fixedText(conv.contact?.language).cancelled(when), { kind: 'meeting_cancelled', meetingId: m.id }, `cancelled-${m.id}`, 'SYSTEM');
     }
   }
   return { cancelled: true };

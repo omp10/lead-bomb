@@ -1,3 +1,4 @@
+import { foldArabic } from './fold-arabic';
 import { createHmac } from 'node:crypto';
 import { safeEqual } from './crypto';
 
@@ -38,16 +39,26 @@ export function verifyUnsubscribeToken(token: string, encryptionKey: string): Un
 /* ───────────────────────── Opt-out detection ───────────────────────── */
 
 /**
+ * Always active, on top of the configurable phrases: a person who asks us to stop in their own
+ * language must never depend on somebody having added the words in Settings.
+ */
+const BUILT_IN_OPT_OUTS = [
+  'message mat karo', 'message mat karna', 'message mat bhejo', 'msg mat karo', 'msg mat bhejo', 'messages band karo', 'message band karo',
+  'मैसेज मत करो', 'मैसेज मत भेजो', 'मैसेज मत कीजिए', 'मैसेज बंद करो', 'संदेश मत भेजो',
+  'لا تراسلني', 'لا تراسلوني', 'لا ترسل لي رسائل', 'لا ترسلوا لي رسائل', 'توقف عن المراسلة', 'توقف عن الارسال', 'توقفوا عن المراسلة', 'اوقف الرسائل', 'اوقفوا الرسائل', 'الغاء الاشتراك', 'الغ الاشتراك', 'غير مهتم', 'لست مهتما',
+];
+
+/**
  * True when an inbound message asks us to stop. Only the prospect's own new text counts:
  * quoted history ("> ..." lines and "On … wrote:" blocks) is removed first so our own
  * footer ("unsubscribe") in a quoted reply does not trigger it.
  */
 export function detectOptOut(text: string, phrases: string[]): string | null {
-  const own = stripQuotedReply(text).toLowerCase();
-  for (const p of phrases) {
-    const phrase = p.trim().toLowerCase();
+  const own = foldArabic(stripQuotedReply(text).toLowerCase());
+  for (const p of [...phrases, ...BUILT_IN_OPT_OUTS]) {
+    const phrase = foldArabic(p.trim().toLowerCase());
     if (!phrase) continue;
-    const re = new RegExp(`(^|[^a-z])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")}([^a-z]|$)`, 'i');
+    const re = new RegExp(`(^|[^\\p{L}\\p{M}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")}([^\\p{L}\\p{M}]|$)`, 'iu');
     if (re.test(own)) return p;
   }
   return null;
@@ -89,10 +100,10 @@ export interface GuardrailViolation {
   detail: string;
 }
 
-const PRICE_RE = /(₹|rs\.?\s?\d|inr\s?\d|\$\s?\d|usd\s?\d|\d+\s?(k|lakh|lakhs|lac|crore)\b|\b\d[\d,]*\s?(rupees|dollars)\b)/i;
-const TIMELINE_RE = /\b(in|within)\s+(\d+|one|two|three|four|five|six|a few)\s+(days?|weeks?|months?)\b|\bby (next|this) (week|month)\b/i;
-const GUARANTEE_RE = /\b(guarantee[ds]?|100\s?%|assured (results|roi)|risk[- ]free)\b/i;
-const DISCOUNT_RE = /\b(\d+\s?% (off|discount)|discount|special price|free of cost)\b/i;
+const PRICE_RE = /(₹|£\s?\d|€\s?\d|\b(aed|sar|qar|kwd|bhd|omr|gbp|eur)\s?\d|\d[\d,.]*\s?(aed|sar|qar|kwd|bhd|omr|dirhams?|riyals?|dinars?|pounds|euros?)\b|\d[\d,.]*\s?(الف\s)?(درهم|ريال|دينار|دولار|جنيه)|\d[\d,.]*\s?(लाख|हज़ार|हजार|करोड़|रुपये|रुपए|रुपया)|rs\.?\s?\d|inr\s?\d|\$\s?\d|usd\s?\d|\d+\s?(k|lakh|lakhs|lac|crore)\b|\b\d[\d,]*\s?(rupees|dollars)\b)/i;
+const TIMELINE_RE = /(خلال|في غضون)\s+(\d+\s+)?(يوم|يومين|ايام|اسبوع|اسبوعين|اسابيع|شهر|شهرين|اشهر)|\d+\s?(दिन|हफ्ते|हफ़्ते|महीने)\s?में|\b(in|within)\s+(\d+|one|two|three|four|five|six|a few)\s+(days?|weeks?|months?)\b|\bby (next|this) (week|month)\b/i;
+const GUARANTEE_RE = /نضمن|مضمون|بدون مخاطر|गारंटी|\b(guarantee[ds]?|100\s?%|assured (results|roi)|risk[- ]free)\b/i;
+const DISCOUNT_RE = /خصم|تخفيض|مجانا|डिस्काउंट|छूट|मुफ्त|मुफ़्त|\b(\d+\s?% (off|discount)|discount|special price|free of cost)\b/i;
 const PLACEHOLDER_RE = /\[(name|company|your name|first name|insert[^\]]*)\]|\{\{[^}]+\}\}/i;
 
 /**
@@ -102,10 +113,10 @@ const PLACEHOLDER_RE = /\[(name|company|your name|first name|insert[^\]]*)\]|\{\
  */
 export function checkGuardrails(text: string, ctx: GuardrailContext): GuardrailViolation[] {
   const v: GuardrailViolation[] = [];
-  const body = text.trim();
+  const body = foldArabic(text.trim());
   if (!body) return [{ rule: 'empty', detail: 'Empty message' }];
   if (body.length > ctx.maxLength) v.push({ rule: 'length', detail: `${body.length} characters (max ${ctx.maxLength})` });
-  const approved = ctx.approvedText;
+  const approved = foldArabic(ctx.approvedText);
   const check = (rule: GuardrailViolation['rule'], re: RegExp) => {
     const m = re.exec(body);
     if (m && !re.test(approved)) v.push({ rule, detail: `"${m[0]}" is not backed by approved material` });
@@ -151,7 +162,7 @@ export function inWhatsAppServiceWindow(lastInboundAt: Date | null | undefined, 
 
 /** What every inbound channel is normalised to before it is stored as a WebhookEvent payload. */
 export interface NormalizedInbound {
-  channel: 'EMAIL' | 'WHATSAPP';
+  channel: 'EMAIL' | 'WHATSAPP' | 'WEBCHAT';
   externalId: string;
   /** Gmail thread id, or the sender's E.164 number for WhatsApp. */
   threadId: string | null;
@@ -166,4 +177,6 @@ export interface NormalizedInbound {
   receivedAt: string;
   /** True for replies simulated through the development endpoint. */
   isMock: boolean;
+  /** Website chat, first message only: what the visitor typed about themselves. Never verified. */
+  visitor?: { phone: string | null; email: string | null };
 }

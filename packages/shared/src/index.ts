@@ -20,3 +20,4 @@ export * from './ab-tests';
 export * from './company';
 export * from './team';
 export * from './capture';
+export * from './fixed-text';

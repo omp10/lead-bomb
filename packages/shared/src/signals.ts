@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { foldArabic } from './fold-arabic';
 
 /**
  * Per-message rules, no AI: which language a prospect writes in, and whether a message
  * shows buying intent strong enough to call them right now ("ultra-hot").
  */
 
-export type ChatLanguage = 'en' | 'hi' | 'hinglish';
+export type ChatLanguage = 'en' | 'hi' | 'hinglish' | 'ar';
 
 /** Hindi words as Indians type them in English letters. Words that are also common English words are left out. */
 const HINGLISH = new Set(
@@ -25,6 +26,9 @@ export function detectLanguage(text: string): { language: ChatLanguage; confiden
   if (!letters.length) return { language: 'en', confidence: 0 };
   const deva = (text.match(/[ऀ-ॿ]/g) ?? []).length;
   if (deva / letters.length > 0.3) return { language: 'hi', confidence: Math.min(1, deva / letters.length + 0.2) };
+  const arabic = (text.match(/[\u0620-\u064A\u066E-\u06D3]/g) ?? []).length;
+  // Urdu shares the script; its own letters tell the two apart. We do not reply in Urdu.
+  if (arabic / letters.length > 0.3) return /[ٹڈڑںےھہ]/.test(text) ? { language: 'en', confidence: 0.6 } : { language: 'ar', confidence: Math.min(1, arabic / letters.length + 0.3) };
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   if (!words.length) return { language: 'en', confidence: 0.3 };
   const hits = words.filter((w) => HINGLISH.has(w)).length;
@@ -37,6 +41,8 @@ export function detectLanguage(text: string): { language: ChatLanguage; confiden
 /** Reply instruction for the AI. */
 export function languageGuide(language: ChatLanguage | null | undefined) {
   if (language === 'hi') return 'The prospect writes in Hindi: reply in simple, polite Hindi (Devanagari). Keep product names, numbers and links in English.';
+  if (language === 'ar')
+    return 'The prospect writes in Arabic: reply in clear, polite business Arabic that readers across the Gulf understand (simple Modern Standard Arabic, no heavy dialect). Keep product names and links in English and write numbers with the digits 0-9. Approved knowledge may be in English: translate it faithfully and add nothing. Every rule about prices, timelines and promises applies in Arabic too.';
   if (language === 'hinglish')
     return 'The prospect writes in Hinglish: reply in Hinglish the way Indians text on WhatsApp, Hindi words in English letters mixed with English (for example "Ji bilkul, hum ye kar sakte hain. Aapka budget roughly kitna hai?"). Always the respectful "aap", never "tu" or "tum". Keep product names, prices and numbers in English. Short sentences.';
   return 'Reply in English, matching their tone.';
@@ -53,6 +59,14 @@ export const signalsConfigSchema = z.object({
 });
 export type SignalsConfig = z.infer<typeof signalsConfigSchema>;
 
+/** Also added to stored settings by the migration 20261223090000_webchat_arabic. Spelling variants are folded. */
+export const ARABIC_SIGNALS = {
+  ultra: ['عرض سعر', 'عرض السعر', 'عرض اسعار', 'ارسل الفاتورة', 'متى يمكننا البدء', 'متى نبدأ', 'متى تبدأون', 'جاهزون للبدء', 'جاهز للبدء', 'لنبدأ', 'كيف ادفع', 'كيف ندفع', 'طريقة الدفع', 'الدفعة الاولى', 'ميزانيتي', 'ميزانيتنا', 'السعر النهائي', 'افضل سعر', 'اتصل بي الان', 'اتصل بي اليوم', 'اتصل بي', 'اتصلوا بي', 'بشكل عاجل'],
+  hot: ['مهتم', 'مهتمة', 'مهتمون', 'اريد تفاصيل', 'تفاصيل اكثر', 'مزيد من التفاصيل', 'السعر', 'سعر', 'الاسعار', 'اسعار', 'كم التكلفة', 'التكلفة', 'كم يكلف', 'عرض تجريبي', 'ديمو', 'المميزات', 'اجتماع', 'موعد'],
+  budget: ['ميزانية', 'الميزانية', 'ميزانيتي', 'ميزانيتنا', 'السعر', 'سعر', 'الاسعار', 'التكلفة', 'درهم', 'ريال', 'دينار'],
+  urgency: ['عاجل', 'بشكل عاجل', 'اليوم', 'غدا', 'هذا الاسبوع', 'فورا', 'باسرع وقت', 'الان'],
+};
+
 export const SIGNALS_DEFAULT: SignalsConfig = {
   ultra: [
     'send quotation', 'send the quotation', 'send a quotation', 'send quote', 'send the quote', 'send me the quote', 'share quotation', 'share the quote', 'quotation bhejo', 'quote bhejo', 'quotation bhej', 'quotation chahiye',
@@ -61,13 +75,15 @@ export const SIGNALS_DEFAULT: SignalsConfig = {
     'my budget is', 'our budget is', 'budget hai', 'final price', 'best price', 'lowest price', 'last price', 'kitne me ho jayega', 'kitne mein ho jayega', 'kitne me banega', 'kitne mein banega',
     'call me now', 'call me today', 'abhi call', 'call karo', 'call kijiye', 'call kar do', 'please call', 'need it urgently', 'urgent requirement', 'jaldi chahiye', 'asap',
     'कोटेशन भेजो', 'कब शुरू', 'कितने में', 'कॉल करो', 'जल्दी चाहिए',
+    ...ARABIC_SIGNALS.ultra,
   ],
   hot: [
     'interested', 'intrested', 'yes interested', 'tell me more', 'send details', 'details bhejo', 'details bhejiye', 'more details', 'brochure', 'price', 'pricing', 'cost', 'charges', 'kitna', 'kitne ka', 'rate kya',
     'demo', 'show me', 'dikhao', 'features', 'timeline', 'how long', 'can you build', 'ban sakta', 'bana sakte', 'possible hai', 'meeting', 'schedule a call', 'call back',
+    ...ARABIC_SIGNALS.hot,
   ],
-  budget: ['budget', 'price', 'cost', 'kitna', 'kitne', 'rate', 'charges', 'lakh', 'lakhs', 'thousand', 'hazar', 'rs', 'inr', '₹', 'payment', 'advance'],
-  urgency: ['urgent', 'urgently', 'asap', 'jaldi', 'today', 'aaj', 'tomorrow', 'kal', 'this week', 'is hafte', 'immediately', 'turant', 'abhi'],
+  budget: ['budget', 'price', 'cost', 'kitna', 'kitne', 'rate', 'charges', 'lakh', 'lakhs', 'thousand', 'hazar', 'rs', 'inr', '₹', 'payment', 'advance', ...ARABIC_SIGNALS.budget],
+  urgency: ['urgent', 'urgently', 'asap', 'jaldi', 'today', 'aaj', 'tomorrow', 'kal', 'this week', 'is hafte', 'immediately', 'turant', 'abhi', ...ARABIC_SIGNALS.urgency],
 };
 
 export interface MessageSignal {
@@ -77,7 +93,7 @@ export interface MessageSignal {
   urgency: boolean;
 }
 
-const norm = (s: string) => ` ${s.toLowerCase().replace(/[’']/g, "'").replace(/₹/g, ' ₹ ').replace(/[^\p{L}\p{N}'₹]+/gu, ' ').trim()} `;
+const norm = (s: string) => ` ${foldArabic(s.toLowerCase()).replace(/[’']/g, "'").replace(/₹/g, ' ₹ ').replace(/[^\p{L}\p{N}'₹]+/gu, ' ').trim()} `;
 
 /** Buying signals in one prospect message (phrases match on word boundaries). */
 export function messageSignals(text: string, cfg: SignalsConfig = SIGNALS_DEFAULT): MessageSignal {

@@ -9,5 +9,6 @@ export const SOURCE_LABEL: Record<string, string> = {
   MANUAL: 'Added by hand',
   WHATSAPP: 'WhatsApp chat',
   REFERRAL: 'Referral',
+  WEBCHAT: 'Website chat',
 };
 export const PASTE_SOURCES = ['JUSTDIAL', 'SULEKHA', 'INDIAMART', 'EMAIL', 'MANUAL'] as const;

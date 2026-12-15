@@ -1,4 +1,4 @@
-/** Small standalone HTML pages the public sees (unsubscribe, enquiry and referral forms). No scripts. */
+/** Small standalone HTML pages the public sees (unsubscribe, enquiry and referral forms). No scripts; the chat window has its own page. */
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const page = (title: string, body: string) =>

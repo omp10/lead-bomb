@@ -74,7 +74,7 @@ export default function ApprovalsPage() {
               >
                 {contact && (
                   <div className="mb-3 text-xs text-fg-muted">
-                    To {contact.fullName ? `${contact.fullName} · ` : ''}{a.message?.conversation.channel === 'WHATSAPP' ? contact.phoneE164 : contact.email}
+                    To {contact.fullName ? `${contact.fullName} · ` : ''}{a.message?.conversation.channel === 'WEBCHAT' ? 'website chat' : a.message?.conversation.channel === 'WHATSAPP' ? contact.phoneE164 : contact.email}
                     {a.expiresAt && ` · expires ${ago(a.expiresAt)}`}
                   </div>
                 )}

@@ -13,6 +13,7 @@ const LEAD_SOURCE: Record<EnquirySourceId, DiscoverySource> = {
   MANUAL: 'MANUAL',
   WHATSAPP: 'INBOUND',
   REFERRAL: 'INBOUND',
+  WEBCHAT: 'INBOUND',
 };
 
 export async function enquiriesConfig(db: PrismaClient) {
@@ -59,7 +60,9 @@ export async function ingestEnquiry(db: PrismaClient, enquiryId: string) {
   const companyName = e.company?.trim() || `${person || phone || e.email}${hint ? ` (${hint})` : ''}`;
   const up = await upsertCompanyAndLead(
     db,
-    { name: companyName, website: websiteFromEmail(e.email), city: e.city, country, address: e.state, phone },
+    // A website visitor may type anybody's details, and the AI answers them in the same window: their
+    // lead is always a new one, so nothing we know about an existing customer can be drawn out.
+    { name: e.source === 'WEBCHAT' ? `${person || 'Visitor'} (web chat ${e.id.slice(-5)})` : companyName, website: e.source === 'WEBCHAT' ? null : websiteFromEmail(e.email), city: e.city, country, address: e.state, phone },
     { campaignId: campaign?.id ?? null, source: LEAD_SOURCE[e.source as EnquirySourceId], qualificationReason: `${label} enquiry: ${what}`.slice(0, 500) },
     [{ kind: 'BUYING_INTENT', title: `${label} enquiry: ${what}`.slice(0, 300), snippet: (e.message || e.product || '').slice(0, 2_000), sourceUrl: null, confidence: 0.95 }],
   );

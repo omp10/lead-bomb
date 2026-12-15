@@ -1,4 +1,4 @@
-import { signUnsubscribeToken } from '@appzeto/shared';
+import { detectLanguage, fixedText, signUnsubscribeToken } from '@appzeto/shared';
 
 export interface FooterInput {
   senderName: string;
@@ -28,7 +28,7 @@ export function composeEmail(body: string, f: FooterInput): { text: string; html
   const paragraphs = body
     .trim()
     .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 12px">${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .map((p) => `<p dir="auto" style="margin:0 0 12px">${esc(p).replace(/\n/g, '<br>')}</p>`)
     .join('');
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">${paragraphs}
 <p style="margin:16px 0 0">${esc(f.senderName)}</p>
@@ -39,6 +39,6 @@ export function composeEmail(body: string, f: FooterInput): { text: string; html
 
 /** First AI message in a WhatsApp chat says it is an AI; later ones do not repeat it. */
 export function composeWhatsApp(body: string, aiWritten: boolean, firstAiMessageInChat: boolean, companyName: string): string {
-  const prefix = aiWritten && firstAiMessageInChat ? `Hi! I'm ${companyName}'s AI assistant (a person can join any time). ` : '';
+  const prefix = aiWritten && firstAiMessageInChat ? fixedText(detectLanguage(body).language).aiNotice(companyName) : '';
   return `${prefix}${body.trim()}`.slice(0, 4_000);
 }

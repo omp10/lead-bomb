@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { Body, ConflictException, Controller, Get, Inject, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
-import { Prisma } from '@appzeto/database';
-import { HOME_COUNTRY, isInternational, marketFor, MARKETS, PERMISSIONS } from '@appzeto/shared';
+import { deskSql, Prisma } from '@appzeto/database';
+import { campaignDesks, type Desk, HOME_COUNTRY, isInternational, marketFor, MARKETS, PERMISSIONS } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -70,7 +70,7 @@ const campaignSchema = z.object({
   dailyOutreachLimit: z.number().int().min(0).max(100).default(10),
 });
 
-const STATS_SQL = Prisma.sql`
+const statsSql = (desk?: Desk) => Prisma.sql`
   SELECT c."agentId" AS "agentId",
          COUNT(l.id)::int AS leads,
          COUNT(l.id) FILTER (WHERE l."createdAt" > now() - interval '7 days')::int AS "leads7d",
@@ -79,8 +79,8 @@ const STATS_SQL = Prisma.sql`
          COUNT(l.id) FILTER (WHERE l.stage IN ('ENGAGED','MEETING_BOOKED','CONVERTED'))::int AS replied,
          COUNT(l.id) FILTER (WHERE l.stage IN ('MEETING_BOOKED','CONVERTED'))::int AS meetings,
          COUNT(l.id) FILTER (WHERE l.temperature = 'HOT')::int AS hot
-  FROM "Campaign" c JOIN "Lead" l ON l."campaignId" = c.id
-  WHERE c."agentId" IS NOT NULL
+  FROM "Campaign" c JOIN "Lead" l ON l."campaignId" = c.id JOIN "Company" co ON co.id = l."companyId"
+  WHERE c."agentId" IS NOT NULL ${desk ? Prisma.sql`AND ${deskSql(desk)}` : Prisma.empty}
   GROUP BY c."agentId"`;
 
 interface Stats { leads: number; leads7d: number; qualified: number; contacted: number; replied: number; meetings: number; hot: number }
@@ -94,13 +94,13 @@ export class SalesAgentsService {
     @Inject(AI_SERVICE) private readonly ai: AiService,
   ) {}
 
-  async list() {
+  async list(user: AuthUser) {
     const [agents, stats, offerings] = await Promise.all([
       this.prisma.db.salesAgent.findMany({
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         include: { campaigns: { select: { id: true, name: true, status: true, countries: true, cities: true }, orderBy: { createdAt: 'asc' } } },
       }),
-      this.prisma.db.$queryRaw<(Stats & { agentId: string })[]>(STATS_SQL),
+      this.prisma.db.$queryRaw<(Stats & { agentId: string })[]>(statsSql(user.desk)),
       this.prisma.db.offering.findMany({ where: { isActive: true }, select: { slug: true, name: true }, orderBy: { sortOrder: 'asc' } }),
     ]);
     const byAgent = new Map(stats.map((s) => [s.agentId, s]));
@@ -110,7 +110,7 @@ export class SalesAgentsService {
       agents: agents.map((a) => ({
         ...a,
         stats: { ...EMPTY, ...byAgent.get(a.id) },
-        campaigns: a.campaigns.map((c) => ({ ...c, desk: isInternational(c.countries[0]) ? 'international' : 'india', market: marketFor(c.countries[0]) ? { code: marketFor(c.countries[0])!.code, flag: marketFor(c.countries[0])!.flag } : null })),
+        campaigns: a.campaigns.filter((c) => !user.desk || campaignDesks(c.countries).includes(user.desk)).map((c) => ({ ...c, market: marketFor(c.countries[0]) ? { code: marketFor(c.countries[0])!.code, flag: marketFor(c.countries[0])!.flag } : null })),
       })),
     };
   }
@@ -233,8 +233,8 @@ export class SalesAgentsController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
-  list() {
-    return this.agents.list();
+  list(@CurrentUser() user: AuthUser) {
+    return this.agents.list(user);
   }
 
   @Post()

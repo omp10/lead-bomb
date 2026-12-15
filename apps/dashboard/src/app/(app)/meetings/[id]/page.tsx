@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Video } from 'lucide-react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { Badge, Button, Card, Checkbox, Dialog, ErrorBox, Field, Input, KeyValue, LinkButton, MockBadge, Notice, PageHeader, Select, Spinner, Textarea, useToast } from '@/components/ui';
@@ -11,8 +10,12 @@ import { fmtDateTime, fmtTime, fmtWeekdayDate } from '@/lib/format';
 import { label, statusTone, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { isMockMeeting } from '@/lib/meetings';
+import type { Desk } from '@/lib/desk';
+import { Link, useRightDesk } from '@/lib/nav';
 
 interface Meeting {
+  /** The sides of the panel this belongs to. */
+  desks: Desk[];
   id: string;
   status: string;
   title: string;
@@ -47,7 +50,8 @@ export default function MeetingPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (q.isLoading) return <Spinner />;
+  const moving = useRightDesk(q.data?.desks);
+  if (q.isLoading || moving) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   const m = q.data!;
   const active = ['CONFIRMED', 'RESCHEDULED'].includes(m.status);

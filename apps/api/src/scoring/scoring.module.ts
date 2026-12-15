@@ -4,6 +4,7 @@ import { applyLeadScore, type Prisma } from '@appzeto/database';
 import { JOB_PRIORITY, PERMISSIONS, QUEUES, SCORE_DIMENSIONS, type ScoreDimension, SIGNAL_LEVELS, type StoredSignals } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { deskNotificationIds } from '../common/desk-notifications';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { AI_SERVICE, QueueService } from '../infra/ai.module';
@@ -98,16 +99,19 @@ export class ScoringService {
     return { leads: ids.length, changed };
   }
 
-  notifications(userId: string, q: z.infer<typeof notificationsQuery>) {
+  async notifications(user: AuthUser, q: z.infer<typeof notificationsQuery>) {
+    const ids = user.desk ? await deskNotificationIds(this.prisma.db, user.id, user.desk, { unread: q.unread === 'true', limit: q.limit }) : null;
     return this.prisma.db.notification.findMany({
-      where: { userId, ...(q.unread === 'true' ? { readAt: null } : {}) },
+      where: { userId: user.id, ...(q.unread === 'true' ? { readAt: null } : {}), ...(ids ? { id: { in: ids } } : {}) },
       orderBy: { createdAt: 'desc' },
       take: q.limit,
     });
   }
 
-  async markRead(userId: string, id?: string) {
-    const r = await this.prisma.db.notification.updateMany({ where: { userId, readAt: null, ...(id ? { id } : {}) }, data: { readAt: new Date() } });
+  async markRead(user: AuthUser, id?: string) {
+    // "Mark all read" clears only the side of the panel the person is looking at.
+    const ids = !id && user.desk ? await deskNotificationIds(this.prisma.db, user.id, user.desk, { unread: true, limit: 10_000 }) : null;
+    const r = await this.prisma.db.notification.updateMany({ where: { userId: user.id, readAt: null, ...(id ? { id } : {}), ...(ids ? { id: { in: ids } } : {}) }, data: { readAt: new Date() } });
     return { updated: r.count };
   }
 }
@@ -155,19 +159,19 @@ export class ScoringController {
 
   @Get('notifications')
   notifications(@Query(new ZodPipe(notificationsQuery)) q: z.infer<typeof notificationsQuery>, @CurrentUser() user: AuthUser) {
-    return this.scoring.notifications(user.id, q);
+    return this.scoring.notifications(user, q);
   }
 
   @Post('notifications/read-all')
   @HttpCode(200)
   readAll(@CurrentUser() user: AuthUser) {
-    return this.scoring.markRead(user.id);
+    return this.scoring.markRead(user);
   }
 
   @Post('notifications/:id/read')
   @HttpCode(200)
   read(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.scoring.markRead(user.id, id);
+    return this.scoring.markRead(user, id);
   }
 }
 

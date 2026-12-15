@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { findSuppression, type Prisma, suppressContact } from '@appzeto/database';
-import { type ApiEnv, JOB_PRIORITY, type NormalizedInbound, normalizeEmail, PERMISSIONS, QUEUES } from '@appzeto/shared';
+import { type ApiEnv, deskFor, JOB_PRIORITY, type NormalizedInbound, normalizeEmail, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { viaDesk, viaDeskOrNone } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { ENV } from '../config/env.module';
@@ -70,6 +71,7 @@ export class ConversationsService {
     const items = await this.prisma.db.conversation.findMany({
       where: {
         ...this.viaLead(user),
+        ...viaDesk(user.desk),
         ...(q.channel ? { channel: q.channel } : {}),
         ...(q.mode ? { mode: q.mode } : {}),
         ...(q.status ? { status: q.status } : {}),
@@ -96,16 +98,17 @@ export class ConversationsService {
 
   async get(id: string, user: AuthUser) {
     await this.visibleConversation(id, user);
-    return this.prisma.db.conversation.findUniqueOrThrow({
+    const conv = await this.prisma.db.conversation.findUniqueOrThrow({
       where: { id },
       include: {
-        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, company: { select: { name: true, website: true } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
+        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, company: { select: { name: true, website: true, country: true } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
         contact: true,
         humanOwner: { select: { id: true, name: true } },
         messages: { orderBy: { createdAt: 'asc' }, take: 200, include: { approvals: { select: { id: true, type: true, status: true, reason: true } } } },
         followUps: { orderBy: { scheduledFor: 'asc' } },
       },
     });
+    return { ...conv, desks: [deskFor(conv.lead.company.country)] };
   }
 
   /** A person takes the thread: the AI stops replying until it is released. */
@@ -169,7 +172,7 @@ export class ConversationsService {
 
   async approvals(q: z.infer<typeof approvalsQuery>, user: AuthUser) {
     return this.prisma.db.approval.findMany({
-      where: { status: q.status, ...(q.type ? { type: q.type } : {}), ...this.approvalScope(user) },
+      where: { status: q.status, ...(q.type ? { type: q.type } : {}), ...this.approvalScope(user), ...viaDeskOrNone(user.desk) },
       orderBy: { createdAt: q.status === 'PENDING' ? 'asc' : 'desc' },
       take: q.limit,
       include: {

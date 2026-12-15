@@ -2,7 +2,6 @@
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Phone, PhoneMissed, PhoneOff, Repeat, ThumbsDown } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -10,6 +9,7 @@ import { ago } from '@/lib/format';
 import { label, stageTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { LeadsTabs } from '@/components/leads-tabs';
+import { Link, useDesk } from '@/lib/nav';
 
 type Outcome = 'whatsapp_yes' | 'call_back' | 'no_answer' | 'not_interested' | 'wrong_number';
 interface CallLead {
@@ -87,6 +87,7 @@ export default function CallListPage() {
   const can = useCan();
   const qc = useQueryClient();
   const toast = useToast();
+  const desk = useDesk();
   const [country, setCountry] = useState('');
   const [page, setPage] = useState(1);
   const [waLead, setWaLead] = useState<CallLead | null>(null);
@@ -118,12 +119,12 @@ export default function CallListPage() {
       <PageHeader
         title="Call list"
         description="Leads with a phone number but no email. Call, then record what happened. If they agree to WhatsApp, the AI takes the chat from there."
-        actions={
+        actions={desk === 'international' &&
           <Select
             aria-label="Country"
             value={country}
             onChange={(e) => { setCountry(e.target.value); setPage(1); }}
-            options={[{ value: '', label: 'All countries' }, { value: 'IN', label: 'India' }, { value: 'AE', label: 'United Arab Emirates' }, { value: 'US', label: 'United States' }, { value: 'GB', label: 'United Kingdom' }]}
+            options={[{ value: '', label: 'All countries' }, { value: 'AE', label: 'United Arab Emirates' }, { value: 'US', label: 'United States' }, { value: 'GB', label: 'United Kingdom' }]}
             className="w-52!"
           />
         }

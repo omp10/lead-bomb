@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Gauge, Mail, Pause, Play, RefreshCw, Search, Send, ShieldAlert } from 'lucide-react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { AuditView } from '@/components/audit-view';
@@ -14,9 +13,13 @@ import { ago, fmtDateTime, usd } from '@/lib/format';
 import { label, STAGES, stageTone, statusTone, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { BRIEF_FIELDS, briefText, DEMO_KIND_LABEL, type ProjectBriefData } from '@/lib/demos';
+import type { Desk } from '@/lib/desk';
+import { Link, useRightDesk } from '@/lib/nav';
 
 interface Contact { id: string; fullName: string | null; title: string | null; email: string | null; emailStatus: string; phoneE164: string | null; consentStatus: string; consentSource: string | null; isDecisionMaker: boolean | null; source: string; sourceUrl: string | null }
 interface Lead {
+  /** The sides of the panel this belongs to. */
+  desks: Desk[];
   id: string;
   stage: string;
   temperature: string;
@@ -534,7 +537,8 @@ export default function LeadPage() {
   const [stageOpen, setStageOpen] = useState(false);
   const act = useLeadActions(id);
 
-  if (q.isLoading) return <Spinner />;
+  const moving = useRightDesk(q.data?.desks);
+  if (q.isLoading || moving) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   const l = q.data!;
   const actions: ReactNode[] = [];

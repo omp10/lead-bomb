@@ -41,12 +41,15 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
     // Buffer the body so the request can be replayed once after a refresh.
     const body = ['GET', 'HEAD'].includes(method) ? undefined : await req.arrayBuffer();
     const target = apiUrl(rel) + req.nextUrl.search;
+    // Event streams cannot carry headers, so they name their side in the address.
+    const desk = req.headers.get('x-az-desk') ?? (rel === 'events' ? req.nextUrl.searchParams.get('desk') : null);
     const send = (token: string) =>
       fetch(target, {
         method,
         headers: {
           authorization: `Bearer ${token}`,
           ...fwd,
+          ...(desk ? { 'x-az-desk': desk } : {}),
           ...(req.headers.get('content-type') ? { 'content-type': req.headers.get('content-type')! } : {}),
           accept: req.headers.get('accept') ?? '*/*',
         },

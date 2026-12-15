@@ -2,13 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Video } from 'lucide-react';
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Badge, Card, Empty, ErrorBox, MockBadge, PageHeader, Spinner, Tabs } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { fmtTime, fmtWeekdayDate } from '@/lib/format';
 import { label, statusTone } from '@/lib/labels';
 import { isMockMeeting } from '@/lib/meetings';
+import { Link } from '@/lib/nav';
 
 interface MeetingRow {
   id: string;

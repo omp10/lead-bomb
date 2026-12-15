@@ -1,22 +1,22 @@
 'use client';
 
 import clsx from 'clsx';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { Link, useDesk, usePathname } from '@/lib/nav';
 
-/** One Leads screen: the India list, the International desk and the call list are filters of it. */
+/** One Leads screen; "By country" only means something on the International side. */
 const TABS = [
   { href: '/leads', label: 'All leads' },
-  { href: '/international', label: 'International desk' },
+  { href: '/countries', label: 'By country' },
   { href: '/enquiries', label: 'Enquiries' },
   { href: '/calls', label: 'Call list' },
 ];
 
 export function LeadsTabs() {
   const path = usePathname();
+  const desk = useDesk();
   return (
     <div className="mb-4 flex gap-1 border-b border-line" role="tablist">
-      {TABS.map((t) => {
+      {TABS.filter((t) => desk === 'international' || t.href !== '/countries').map((t) => {
         const active = path === t.href;
         return (
           <Link

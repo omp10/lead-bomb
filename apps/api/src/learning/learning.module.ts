@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import { deskWhere, type Prisma, testResults } from '@appzeto/database';
+import { deskSql, deskWhere, Prisma, testResults } from '@appzeto/database';
 import { type Desk, DESKS, openerSegment, PERMISSIONS } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
@@ -167,7 +167,7 @@ export class LearningService {
       }),
       user.permissions.includes(PERMISSIONS.APPROVALS_DECIDE)
         ? db.approval.findMany({
-            where: { status: 'PENDING', ...(everything ? {} : { lead: { is: leadScope } }) },
+            where: { status: 'PENDING', ...(everything ? {} : desk === 'india' ? { OR: [{ lead: { is: leadScope } }, { leadId: null }] } : { lead: { is: leadScope } }) },
             orderBy: { createdAt: 'asc' },
             take: 8,
             select: { id: true, type: true, reason: true, createdAt: true, lead: { select: { id: true, company: { select: { name: true } } } }, message: { select: { conversationId: true, body: true } } },
@@ -185,13 +185,14 @@ export class LearningService {
         select: { id: true, source: true, name: true, phone: true, product: true, city: true, createdAt: true, lead: { select: { id: true, company: { select: { name: true } } } } },
       }),
     ]);
+    const onlyDesk = desk ? Prisma.sql`AND ${deskSql(desk)}` : Prisma.empty;
     const lines = await db.$queryRaw<{ agentId: string; found: bigint; sent: bigint; replies: bigint }[]>`
       SELECT a.id AS "agentId",
-        (SELECT COUNT(*) FROM "Lead" l JOIN "Campaign" c ON c.id = l."campaignId" WHERE c."agentId" = a.id AND l."discoveredAt" >= ${start}) AS found,
-        (SELECT COUNT(*) FROM "Message" m JOIN "Conversation" cv ON cv.id = m."conversationId" JOIN "Lead" l ON l.id = cv."leadId" JOIN "Campaign" c ON c.id = l."campaignId"
-          WHERE c."agentId" = a.id AND m.direction = 'OUTBOUND' AND m."sentAt" >= ${start}) AS sent,
-        (SELECT COUNT(*) FROM "Message" m JOIN "Conversation" cv ON cv.id = m."conversationId" JOIN "Lead" l ON l.id = cv."leadId" JOIN "Campaign" c ON c.id = l."campaignId"
-          WHERE c."agentId" = a.id AND m.direction = 'INBOUND' AND m."authorType" = 'PROSPECT' AND m."createdAt" >= ${start}) AS replies
+        (SELECT COUNT(*) FROM "Lead" l JOIN "Company" co ON co.id = l."companyId" JOIN "Campaign" c ON c.id = l."campaignId" WHERE c."agentId" = a.id AND l."discoveredAt" >= ${start} ${onlyDesk}) AS found,
+        (SELECT COUNT(*) FROM "Message" m JOIN "Conversation" cv ON cv.id = m."conversationId" JOIN "Lead" l ON l.id = cv."leadId" JOIN "Company" co ON co.id = l."companyId" JOIN "Campaign" c ON c.id = l."campaignId"
+          WHERE c."agentId" = a.id AND m.direction = 'OUTBOUND' AND m."sentAt" >= ${start} ${onlyDesk}) AS sent,
+        (SELECT COUNT(*) FROM "Message" m JOIN "Conversation" cv ON cv.id = m."conversationId" JOIN "Lead" l ON l.id = cv."leadId" JOIN "Company" co ON co.id = l."companyId" JOIN "Campaign" c ON c.id = l."campaignId"
+          WHERE c."agentId" = a.id AND m.direction = 'INBOUND' AND m."authorType" = 'PROSPECT' AND m."createdAt" >= ${start} ${onlyDesk}) AS replies
       FROM "SalesAgent" a`;
     const byAgent = new Map(lines.map((l) => [l.agentId, { found: Number(l.found), sent: Number(l.sent), replies: Number(l.replies) }]));
     return {
@@ -214,7 +215,7 @@ export class LearningController {
   @Get('today')
   @RequirePermissions(PERMISSIONS.LEADS_READ)
   today(@Query(new ZodPipe(todayQuery)) q: z.infer<typeof todayQuery>, @CurrentUser() user: AuthUser) {
-    return this.learning.today(user, q.desk);
+    return this.learning.today(user, user.desk ?? q.desk);
   }
 
   @Get('tests')

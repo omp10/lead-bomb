@@ -2,12 +2,12 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Megaphone, Plus } from 'lucide-react';
-import Link from 'next/link';
 import { Badge, Card, Empty, ErrorBox, LinkButton, PageHeader, Spinner, Table } from '@/components/ui';
 import { api } from '@/lib/api';
 import { usd } from '@/lib/format';
 import { label, statusTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { Link } from '@/lib/nav';
 
 interface Campaign {
   id: string;

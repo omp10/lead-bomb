@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, ErrorBox, Input, Notice, Spinner, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
+import { useDesk } from '@/lib/nav';
 
 type Switch = { enabled: boolean; dailyNewLeads: number; dailyFirstEmails: number };
 interface MarketRow {
@@ -55,6 +56,7 @@ export default function MarketsPage() {
   const qc = useQueryClient();
   const toast = useToast();
   const now = useClock();
+  const desk = useDesk();
   const q = useQuery({ queryKey: ['settings', 'markets'], queryFn: () => api.get<Overview>('settings/markets/overview') });
   const [draft, setDraft] = useState<Record<string, Switch>>({});
   const [busy, setBusy] = useState(false);
@@ -69,7 +71,7 @@ export default function MarketsPage() {
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   const data = q.data!;
   const set = (code: string, patch: Partial<Switch>) => setDraft((d) => ({ ...d, [code]: { ...d[code]!, ...patch } }));
-  const onCount = Object.values(draft).filter((s) => s.enabled).length;
+  const onCount = Object.entries(draft).filter(([code, s]) => s.enabled && (code === 'IN') === (desk === 'india')).length;
 
   const save = async () => {
     setBusy(true);
@@ -102,7 +104,7 @@ export default function MarketsPage() {
       </Notice>
 
       {data.tiers.map((t) => {
-        const rows = data.markets.filter((m) => m.tier === t.tier);
+        const rows = data.markets.filter((m) => m.tier === t.tier && (m.code === 'IN') === (desk === 'india'));
         if (!rows.length) return null;
         return (
           <Card key={t.tier} title={<span className="flex items-center gap-2">{t.label}<Badge tone={TIER_TONE[t.tier] ?? 'gray'}>{rows.length}</Badge></span>} padded={false}>

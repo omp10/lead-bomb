@@ -1,8 +1,9 @@
 import { Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import type { Prisma } from '@appzeto/database';
-import { JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
+import { deskFor, JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { viaDesk } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { QueueService } from '../infra/ai.module';
@@ -41,6 +42,7 @@ export class MeetingsService {
     return this.prisma.db.meeting.findMany({
       where: {
         ...this.scope(user),
+        ...viaDesk(user.desk),
         ...(q.status ? { status: q.status } : {}),
         ...(q.leadId ? { leadId: q.leadId } : {}),
         ...(q.from || q.to ? { startsAt: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lt: q.to } : {}) } } : {}),
@@ -53,10 +55,11 @@ export class MeetingsService {
 
   async get(id: string, user: AuthUser) {
     await this.visible(id, user);
-    return this.prisma.db.meeting.findUniqueOrThrow({
+    const m = await this.prisma.db.meeting.findUniqueOrThrow({
       where: { id },
-      include: { lead: { select: { id: true, stage: true, temperature: true, totalScore: true, company: { select: { name: true, website: true } } } }, contact: true, organizer: { select: { id: true, name: true, email: true } } },
+      include: { lead: { select: { id: true, stage: true, temperature: true, totalScore: true, company: { select: { name: true, website: true, country: true } } } }, contact: true, organizer: { select: { id: true, name: true, email: true } } },
     });
+    return { ...m, desks: [deskFor(m.lead.company.country)] };
   }
 
   async propose(conversationId: string, user: AuthUser) {

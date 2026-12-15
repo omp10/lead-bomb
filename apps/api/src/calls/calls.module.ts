@@ -4,6 +4,7 @@ import { findSuppression, Prisma, suppressContact } from '@appzeto/database';
 import { countrySpellings, HOME_COUNTRY, JOB_PRIORITY, marketFor, parseSetting, PERMISSIONS, QUEUES, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { onDesk } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { QueueService } from '../infra/ai.module';
@@ -66,6 +67,7 @@ export class CallsService {
   async list(q: z.infer<typeof listQuery>, user: AuthUser) {
     const where: Prisma.LeadWhereInput = {
       ...this.scope(user),
+      ...onDesk(user.desk),
       stage: { in: ['NEW', 'RESEARCHING', 'QUALIFIED', 'UNQUALIFIED', 'NURTURING'] },
       company: {
         phone: { not: null },

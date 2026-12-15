@@ -2,8 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Globe2, Plus } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Badge, Card, Empty, ErrorBox, LinkButton, Notice, PageHeader, Spinner, Stat, Table } from '@/components/ui';
 import { api, qs } from '@/lib/api';
@@ -11,6 +9,7 @@ import { ago } from '@/lib/format';
 import { label, stageTone, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { LeadsTabs } from '@/components/leads-tabs';
+import { Link, useRouter } from '@/lib/nav';
 
 type Funnel = { total: number; qualified: number; contacted: number; replied: number; meetings: number; won: number };
 interface CountryRow extends Funnel { code: string; name: string; flag: string; region: string; currency: string }
@@ -42,13 +41,13 @@ function LocalTime({ timezone }: { timezone: string }) {
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'gray' | 'blue'> = { ACTIVE: 'green', PAUSED: 'amber', DRAFT: 'gray', COMPLETED: 'blue' };
 
-export default function InternationalPage() {
+export default function CountriesPage() {
   const can = useCan();
   const router = useRouter();
   const summary = useQuery({ queryKey: ['leads', 'international'], queryFn: () => api.get<Summary>('leads/international') });
   const recent = useQuery({
     queryKey: ['leads', { market: 'international', sort: 'newest' }],
-    queryFn: () => api.get<{ total: number; items: LeadRow[] }>(`leads${qs({ market: 'international', pageSize: 15 })}`),
+    queryFn: () => api.get<{ total: number; items: LeadRow[] }>(`leads${qs({ pageSize: 15 })}`),
   });
 
   if (summary.isLoading) return <Spinner />;
@@ -60,18 +59,18 @@ export default function InternationalPage() {
     <>
       <LeadsTabs />
       <PageHeader
-        title="International"
+        title="By country"
         description="Leads outside India, by country. Cold emails go out in each prospect's own business hours and work week."
         actions={can('campaigns:manage') && <LinkButton href="/campaigns/new" variant="primary" icon={<Plus className="size-4" />}>New campaign</LinkButton>}
       />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="International leads" value={t.total} hint={`${s.countries.length} ${s.countries.length === 1 ? 'country' : 'countries'}`} href="/leads?market=international" />
-        <Stat label="Qualified" value={t.qualified} tone={t.qualified ? 'violet' : undefined} href="/leads?market=international&stage=QUALIFIED" />
-        <Stat label="Contacted" value={t.contacted} href="/leads?market=international&stage=CONTACTED" />
-        <Stat label="Replied" value={t.replied} tone={t.replied ? 'amber' : undefined} href="/leads?market=international&stage=ENGAGED" />
-        <Stat label="Meetings" value={t.meetings} tone={t.meetings ? 'green' : undefined} href="/leads?market=international&stage=MEETING_BOOKED" />
-        <Stat label="Won" value={t.won} tone={t.won ? 'green' : undefined} href="/leads?market=international&stage=CONVERTED" />
+        <Stat label="International leads" value={t.total} hint={`${s.countries.length} ${s.countries.length === 1 ? 'country' : 'countries'}`} href="/leads" />
+        <Stat label="Qualified" value={t.qualified} tone={t.qualified ? 'violet' : undefined} href="/leads?stage=QUALIFIED" />
+        <Stat label="Contacted" value={t.contacted} href="/leads?stage=CONTACTED" />
+        <Stat label="Replied" value={t.replied} tone={t.replied ? 'amber' : undefined} href="/leads?stage=ENGAGED" />
+        <Stat label="Meetings" value={t.meetings} tone={t.meetings ? 'green' : undefined} href="/leads?stage=MEETING_BOOKED" />
+        <Stat label="Won" value={t.won} tone={t.won ? 'green' : undefined} href="/leads?stage=CONVERTED" />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -95,7 +94,7 @@ export default function InternationalPage() {
               </thead>
               <tbody>
                 {s.countries.map((c) => {
-                  const href = /^[A-Z]{2}$/.test(c.code) ? `/leads?country=${c.code}` : '/leads?market=international';
+                  const href = /^[A-Z]{2}$/.test(c.code) ? `/leads?country=${c.code}` : '/leads';
                   return (
                     <tr key={c.code} className="cursor-pointer" onClick={() => router.push(href)}>
                       <td>
@@ -141,7 +140,7 @@ export default function InternationalPage() {
         </Card>
       </div>
 
-      <Card title="Latest international leads" padded={false} className="mt-4" actions={<Link href="/leads?market=international" className="text-xs text-accent hover:underline">See all</Link>}>
+      <Card title="Latest international leads" padded={false} className="mt-4" actions={<Link href="/leads" className="text-xs text-accent hover:underline">See all</Link>}>
         {recent.isLoading ? (
           <Spinner />
         ) : recent.error ? (

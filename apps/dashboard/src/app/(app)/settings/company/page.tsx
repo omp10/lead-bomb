@@ -1,10 +1,10 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button, Card, ErrorBox, Field, Input, LinkButton, PageHeader, Spinner, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
+import { useRouter } from '@/lib/nav';
 
 interface Company {
   profile: { name: string; about: string; website: string | null; basedIn: string; logoUrl: string | null };

@@ -1,10 +1,10 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, Checkbox, Dialog, Field, Input, Notice, Textarea, useToast } from './ui';
 import { api, errorMessage } from '@/lib/api';
+import { useRouter } from '@/lib/nav';
 
 /** Creates a sales agent from a few answers; with live AI the rest of its playbook is drafted. */
 export function NewAgentDialog({ open, offerings, onClose }: { open: boolean; offerings: { slug: string; name: string }[]; onClose: () => void }) {

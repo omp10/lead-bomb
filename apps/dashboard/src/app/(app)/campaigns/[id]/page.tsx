@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Pause, Play, Radar } from 'lucide-react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { CampaignForm, type CampaignInput } from '@/components/campaign-form';
@@ -11,8 +10,12 @@ import { api, errorMessage } from '@/lib/api';
 import { ago, usd } from '@/lib/format';
 import { label, STAGES, stageTone, statusTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import type { Desk } from '@/lib/desk';
+import { Link, useRightDesk } from '@/lib/nav';
 
 interface Campaign extends Omit<CampaignInput, 'dailyBudgetUsd' | 'monthlyBudgetUsd'> {
+  /** The sides of the panel this belongs to. */
+  desks: Desk[];
   id: string;
   status: string;
   dailyBudgetUsd: string;
@@ -31,7 +34,8 @@ export default function CampaignPage() {
   const [tab, setTab] = useState<'overview' | 'settings'>('overview');
   const q = useQuery({ queryKey: ['campaigns', id], queryFn: () => api.get<Campaign>(`campaigns/${id}`) });
 
-  if (q.isLoading) return <Spinner />;
+  const moving = useRightDesk(q.data?.desks);
+  if (q.isLoading || moving) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   const c = q.data!;
   const act = async (path: string, ok: string) => {

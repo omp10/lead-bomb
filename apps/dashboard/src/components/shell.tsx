@@ -6,15 +6,15 @@ import {
   Activity, Bell, Bot, BookOpen, Building2, CalendarDays, ChevronRight, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
   Menu, Moon, Package, Phone, PlayCircle, Plug, Settings, ShieldAlert, Sun, Users, Wallet, X,
 } from 'lucide-react';
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { LiveProvider, useApplyUserTimeZone, useCan, useLive, useMe } from '@/lib/session';
 import { Button, ConfirmButton, Spinner, useToast } from './ui';
 import { useTheme } from '@/lib/theme';
 import { BrandLogo } from './brand';
+import { type Desk, INTERNATIONAL_PREFIX } from '@/lib/desk';
+import { Link, usePathname, useRouter, useDesk } from '@/lib/nav';
 
 type NavItem = { href: string; label: string; icon: ReactNode; perm?: string; badge?: 'approvals'; also?: string[] };
 
@@ -23,8 +23,11 @@ const MAIN: NavItem[] = [
   { href: '/', label: 'Today', icon: <Sun className="size-4" />, perm: 'leads:read' },
   { href: '/sales-agents', label: 'Agents', icon: <Bot className="size-4" />, perm: 'campaigns:read', also: ['/teach'] },
   { href: '/inbox', label: 'Conversations', icon: <Inbox className="size-4" />, perm: 'conversations:read', badge: 'approvals' },
-  { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/international', '/calls', '/enquiries'] },
+  { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/countries', '/calls', '/enquiries'] },
 ];
+
+/** The same jobs on the International side. Company, users, keys and budget are set once, on the main side. */
+const INTERNATIONAL_SETUP = ['/settings/markets', '/campaigns', '/demos', '/meetings', '/approvals', '/overview'];
 
 /** Set up once by an admin; hidden from everyone else. */
 const SETUP: NavItem[] = [
@@ -69,12 +72,35 @@ function NavLink({ it, path, onNavigate, badge }: { it: NavItem; path: string; o
   );
 }
 
+/**
+ * Moves between the two panels. Plain links on purpose: the page loads afresh, so nothing
+ * cached on one side can appear on the other.
+ */
+function DeskSwitch({ desk }: { desk: Desk }) {
+  return (
+    <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium" role="group" aria-label="Panel">
+      {([['india', 'India', '/'], ['international', 'International', INTERNATIONAL_PREFIX]] as const).map(([d, name, href]) => (
+        <a
+          key={d}
+          href={href}
+          aria-current={desk === d ? 'true' : undefined}
+          className={clsx('rounded-md px-2 py-1.5 text-center transition-colors', desk === d ? 'bg-accent text-accent-fg shadow-xs' : 'text-fg-muted hover:text-fg')}
+        >
+          {name}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   const can = useCan();
   const live = useLive();
+  const desk = useDesk();
   const admin = can('settings:manage');
-  const inSetup = SETUP.some((it) => isActive(path, it));
+  const setup = desk === 'india' ? SETUP : SETUP.filter((it) => INTERNATIONAL_SETUP.includes(it.href));
+  const inSetup = setup.some((it) => isActive(path, it));
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(localStorage.getItem('nav.setup') === 'open'), []);
   const toggle = () => {
@@ -87,6 +113,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <BrandLogo className="h-8" />
         <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-accent-fg">AI</span>
       </Link>
+      <DeskSwitch desk={desk} />
       <ul className="space-y-0.5">
         {MAIN.filter((it) => !it.perm || can(it.perm)).map((it) => (
           <NavLink key={it.href} it={it} path={path} onNavigate={onNavigate} badge={it.badge === 'approvals' ? live.approvals || undefined : undefined} />
@@ -104,9 +131,16 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </button>
           {(open || inSetup) && (
             <ul className="mt-1 space-y-0.5">
-              {SETUP.map((it) => (
+              {setup.map((it) => (
                 <NavLink key={it.href} it={it} path={path} onNavigate={onNavigate} />
               ))}
+              {desk === 'international' && (
+                <li>
+                  <a href="/settings/company" className="block rounded-md px-2 py-1.5 text-xs text-fg-muted hover:bg-muted/60 hover:text-fg">
+                    Company, users, keys and budget are shared: open them in the India panel
+                  </a>
+                </li>
+              )}
             </ul>
           )}
         </div>
@@ -260,6 +294,10 @@ function Frame({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const { data: me, error } = useMe();
   useApplyUserTimeZone();
+  const desk = useDesk();
+  useEffect(() => {
+    document.documentElement.dataset.desk = desk; // International has its own accent colour
+  }, [desk]);
   const path = usePathname();
   useEffect(() => setDrawer(false), [path]);
 
@@ -288,7 +326,7 @@ function Frame({ children }: { children: ReactNode }) {
           <button className="rounded-md p-2 text-fg-muted hover:bg-muted lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu">
             <Menu className="size-4" />
           </button>
-          <div className="flex-1" />
+          <div className="flex-1 text-sm font-medium text-fg-muted">{desk === 'india' ? 'India' : 'International'} panel</div>
           <ThemeToggle />
           <Notifications />
           <UserMenu />
@@ -299,7 +337,12 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+const never = () => () => undefined;
+
 export function Shell({ children }: { children: ReactNode }) {
+  // The server renders "/international/leads" as "/leads", so the side is only known in the browser.
+  const inBrowser = useSyncExternalStore(never, () => true, () => false);
+  if (!inBrowser) return <Spinner />;
   return (
     <LiveProvider>
       <Frame>{children}</Frame>

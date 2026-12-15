@@ -1,13 +1,13 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useState } from 'react';
 import { AbTests } from '@/components/ab-tests';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Tabs, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { Link } from '@/lib/nav';
 
 interface Question {
   id: string;

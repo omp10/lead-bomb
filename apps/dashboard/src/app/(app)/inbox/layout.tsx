@@ -3,13 +3,13 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Globe, Mail, MessageCircle } from 'lucide-react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { Badge, Button, Empty, ErrorBox, Select, Spinner } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label, statusTone, tempTone } from '@/lib/labels';
+import { Link } from '@/lib/nav';
 
 interface ConversationRow {
   id: string;

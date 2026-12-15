@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { splitDesk } from '@/lib/desk';
 
 /**
  * Optimistic page guard: no session cookie → sign-in page. The API still checks every
@@ -15,7 +16,9 @@ export function proxy(req: NextRequest) {
     if (pathname !== '/') url.searchParams.set('next', pathname + search);
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  // "/international/leads" shows the same page as "/leads"; the address tells the page its side.
+  const { desk, path } = splitDesk(pathname);
+  return desk === 'international' ? NextResponse.rewrite(new URL(path + search, req.url)) : NextResponse.next();
 }
 
 export const config = {

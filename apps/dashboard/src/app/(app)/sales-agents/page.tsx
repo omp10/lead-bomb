@@ -2,13 +2,13 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Plus } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, LinkButton, Notice, PageHeader, Select, Spinner, Switch, useToast } from '@/components/ui';
 import { NewAgentDialog } from '@/components/new-agent-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { label, statusTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { Link, useDesk } from '@/lib/nav';
 
 export interface SalesAgent {
   id: string;
@@ -31,7 +31,7 @@ export interface SalesAgent {
 }
 interface AgentRow extends SalesAgent {
   stats: { leads: number; leads7d: number; qualified: number; contacted: number; replied: number; meetings: number; hot: number };
-  campaigns: { id: string; name: string; status: string; countries: string[]; cities: string[]; desk: 'india' | 'international'; market: { code: string; flag: string } | null }[];
+  campaigns: { id: string; name: string; status: string; countries: string[]; cities: string[]; market: { code: string; flag: string } | null }[];
 }
 export interface AgentsResponse {
   agents: AgentRow[];
@@ -42,7 +42,8 @@ export interface AgentsResponse {
 function NewCampaignDialog({ agent, markets, onClose }: { agent: AgentRow | null; markets: AgentsResponse['markets']; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const [country, setCountry] = useState('IN');
+  const [picked, setCountry] = useState('');
+  const country = picked || (markets[0]?.code ?? '');
   const [cities, setCities] = useState('');
   const [leads, setLeads] = useState('20');
   const [busy, setBusy] = useState(false);
@@ -70,15 +71,17 @@ function NewCampaignDialog({ agent, markets, onClose }: { agent: AgentRow | null
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" loading={busy} disabled={!list.length} onClick={submit}>Start</Button>
+          <Button variant="primary" loading={busy} disabled={!list.length || !country} onClick={submit}>Start</Button>
         </>
       }
     >
       <div className="space-y-3">
         <p className="text-sm text-fg-muted">The agent searches these cities with its own playbook, during that country&apos;s business hours, within the daily limit. First emails still wait for approval.</p>
-        <Field label="Country">
-          <Select value={country} onChange={(e) => setCountry(e.target.value)} options={markets.map((m) => ({ value: m.code, label: `${m.flag} ${m.name}` }))} />
-        </Field>
+        {markets.length > 1 && (
+          <Field label="Country">
+            <Select value={country} onChange={(e) => setCountry(e.target.value)} options={markets.map((m) => ({ value: m.code, label: `${m.flag} ${m.name}` }))} />
+          </Field>
+        )}
         <Field label="Cities" hint="Comma-separated, e.g. Indore, Bhopal, Ujjain">
           <Input value={cities} onChange={(e) => setCities(e.target.value)} placeholder="Indore, Bhopal" />
         </Field>
@@ -98,6 +101,8 @@ export default function SalesAgentsPage() {
   const [adding, setAdding] = useState<AgentRow | null>(null);
   const q = useQuery({ queryKey: ['sales-agents'], queryFn: () => api.get<AgentsResponse>('sales-agents') });
   const canEdit = can('campaigns:manage');
+  const desk = useDesk();
+  const field = desk === 'india' ? 'enabledIndia' : 'enabledInternational';
 
   const toggle = async (a: AgentRow, field: 'enabledIndia' | 'enabledInternational', value: boolean) => {
     try {
@@ -141,8 +146,7 @@ export default function SalesAgentsPage() {
                       <p className="mt-0.5 text-sm text-fg-muted">{a.description}</p>
                     </div>
                     <div className="flex shrink-0 flex-col gap-1.5 text-sm">
-                      <label className="flex items-center justify-end gap-2">India <Switch on={a.enabledIndia} disabled={!canEdit} onChange={(v) => toggle(a, 'enabledIndia', v)} label={`${a.name} for India`} /></label>
-                      <label className="flex items-center justify-end gap-2">International <Switch on={a.enabledInternational} disabled={!canEdit} onChange={(v) => toggle(a, 'enabledInternational', v)} label={`${a.name} for International`} /></label>
+                      <label className="flex items-center justify-end gap-2">{a[field] ? 'On' : 'Off'} <Switch on={a[field]} disabled={!canEdit} onChange={(v) => toggle(a, field, v)} label={`${a.name} for ${desk === 'india' ? 'India' : 'International'}`} /></label>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
@@ -181,10 +185,10 @@ export default function SalesAgentsPage() {
         </div>
       )}
       <div className="mt-4">
-        <Notice tone="blue">Switching an agent off for a desk stops its discovery for that desk at once; conversations already going on continue.</Notice>
+        <Notice tone="blue">Switching an agent off here stops it finding leads {desk === 'india' ? 'in India' : 'abroad'} at once; the other panel is not affected, and conversations already going on continue. A playbook is shared by both panels.</Notice>
       </div>
       <NewAgentDialog open={creating} offerings={q.data?.offerings ?? []} onClose={() => setCreating(false)} />
-      <NewCampaignDialog agent={adding} markets={q.data?.markets ?? []} onClose={() => setAdding(null)} />
+      <NewCampaignDialog agent={adding} markets={(q.data?.markets ?? []).filter((m) => (m.code === 'IN') === (desk === 'india'))} onClose={() => setAdding(null)} />
     </>
   );
 }

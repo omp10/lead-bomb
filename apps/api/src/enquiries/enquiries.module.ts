@@ -5,6 +5,7 @@ import type { Prisma } from '@appzeto/database';
 import { type ApiEnv, captureUrls, ENQUIRY_SOURCES, type FormRaw, JOB_PRIORITY, PERMISSIONS, parseIndiaMartLead, QUEUES, safeEqual } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
+import { viaDeskOrNone } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { ENV } from '../config/env.module';
@@ -89,9 +90,9 @@ export class EnquiriesService {
     return r;
   }
 
-  async list(q: z.infer<typeof listQuery>) {
+  async list(q: z.infer<typeof listQuery>, user: AuthUser) {
     const rows = await this.prisma.db.enquiry.findMany({
-      where: q.status ? { status: q.status as never } : {},
+      where: { ...(q.status ? { status: q.status as never } : {}), ...viaDeskOrNone(user.desk) },
       orderBy: { createdAt: 'desc' },
       take: q.limit,
       select: {
@@ -157,8 +158,8 @@ export class EnquiriesController {
 
   @Get('enquiries')
   @RequirePermissions(PERMISSIONS.LEADS_READ)
-  list(@Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
-    return this.enquiries.list(q);
+  list(@Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>, @CurrentUser() user: AuthUser) {
+    return this.enquiries.list(q, user);
   }
 
   @Get('enquiries/sources')

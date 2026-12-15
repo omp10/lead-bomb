@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect } from 'react';
 import { Badge, Button, Card, ConfirmButton, ErrorBox, KeyValue, Notice, PageHeader, Spinner, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
@@ -14,6 +14,7 @@ import { CaptureCard } from '@/components/capture-card';
 import { EventsCard } from '@/components/events-card';
 import { TeamAlertsCard } from '@/components/team-alerts';
 import { BackupCard } from '@/components/backup-card';
+import { useRouter } from '@/lib/nav';
 
 interface Integrations {
   whatsappProviders?: WhatsAppProviders;

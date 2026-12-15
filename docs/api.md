@@ -58,6 +58,8 @@ Base URL: `http://localhost:4000/api/v1` (health endpoints are at the root). All
 | GET | `/overview?tz=` | `leads:read` | Pipeline by stage and temperature, hot leads, upcoming meetings, inbox counts, pending approvals and failed runs (null without the permission), last 7 days of new leads and sent messages bucketed in `tz` (default Asia/Kolkata) |
 | GET | `/events` | signed in | Server-Sent Events. `data: {"changed":[topics],"unread":n,"approvals":n,"emergencyStop":bool}` when something changed (approvals and emergencyStop are null without the permission); topics are `notifications`, `approvals`, `conversations`, `meetings`, `leads`, `agents`. A comment ping every 25 s; the stream ends after 10 minutes and the client reconnects |
 
+**Two panels.** The panel shows India at `/` and all other countries under `/international`. It sends `x-az-desk: india` or `international` with each request; lists (today, overview, leads, calls, conversations, approvals, meetings, enquiries, campaigns, sales agents, demos, runs, notifications, events) then cover only that side. Without the header they cover both. It is a view, not a permission. A lead without a country, and an approval or enquiry without a lead, belong to India; a campaign for India and other countries shows on both. Records opened by id return `desks`.
+
 ## Knowledge base (RAG)
 
 Documents are indexed in the background by the worker (chunk → embed → store). Status goes `PENDING → PROCESSING → READY` (or `FAILED` with `error`). **Only documents with `isApproved: true` are used in answers that can reach prospects.** New documents start unapproved.

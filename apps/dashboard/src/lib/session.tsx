@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { api } from './api';
+import { currentDesk } from './desk';
 import { setDisplayTimeZone } from './format';
 
 export interface Me {
@@ -64,7 +65,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     let retry: ReturnType<typeof setTimeout> | undefined;
 
     const connect = () => {
-      es = new EventSource('/bff/events');
+      es = new EventSource(`/bff/events?desk=${currentDesk()}`);
       es.onopen = () => setState((s) => ({ ...s, connected: true }));
       es.onmessage = (ev) => {
         try {

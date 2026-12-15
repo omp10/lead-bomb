@@ -28,6 +28,14 @@
   --color-accent-fg: #0c0c0f;
 }
 
+/* The International panel has its own accent, so nobody mistakes one panel for the other. */
+html[data-desk='international'] {
+  --color-accent: #0f766e;
+}
+html.dark[data-desk='international'] {
+  --color-accent: #2dd4bf;
+}
+
 html {
   color-scheme: light;
 }

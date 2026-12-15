@@ -1,10 +1,9 @@
 'use client';
 
 import clsx from 'clsx';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCan } from '@/lib/session';
+import { Link, useDesk, usePathname } from '@/lib/nav';
 
 const TABS = [
   { href: '/settings/company', label: 'Company', perm: 'settings:manage' },
@@ -19,6 +18,8 @@ const TABS = [
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   const can = useCan();
+  // Markets is the only setting of its own on the International side; the rest is shared and lives in the India panel.
+  if (useDesk() === 'international') return <>{children}</>;
   return (
     <>
       <nav className="mb-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label="Settings">

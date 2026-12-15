@@ -3,13 +3,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Flame, GraduationCap, Inbox, MessageSquare, Phone, Video } from 'lucide-react';
 import { SOURCE_LABEL } from '@/lib/enquiries';
-import Link from 'next/link';
-import { useState } from 'react';
-import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner, Tabs } from '@/components/ui';
+import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ago, fmtTime, fmtWeekdayDate } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useCan, useMe } from '@/lib/session';
+import type { Desk } from '@/lib/desk';
+import { Link, useDesk } from '@/lib/nav';
 
 interface Today {
   hotLeads: {
@@ -34,8 +34,8 @@ interface Today {
   examplesSuggested: number;
 }
 
-function agentLine(a: Today['agents'][number]) {
-  if (!a.enabledIndia && !a.enabledInternational) return 'Switched off';
+function agentLine(a: Today['agents'][number], desk: Desk) {
+  if (!(desk === 'india' ? a.enabledIndia : a.enabledInternational)) return 'Switched off';
   const parts = [a.found ? `found ${a.found} lead${a.found === 1 ? '' : 's'}` : '', a.sent ? `sent ${a.sent} message${a.sent === 1 ? '' : 's'}` : '', a.replies ? `${a.replies} repl${a.replies === 1 ? 'y' : 'ies'}` : ''].filter(Boolean);
   return parts.length ? parts.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'Nothing yet today';
 }
@@ -46,8 +46,8 @@ const isUltra = (at: string | null) => Boolean(at && Date.now() - new Date(at).g
 export default function TodayPage() {
   const me = useMe();
   const can = useCan();
-  const [desk, setDesk] = useState<'all' | 'india' | 'international'>('all');
-  const q = useQuery({ queryKey: ['today', desk], queryFn: () => api.get<Today>(desk === 'all' ? 'today' : `today?desk=${desk}`), refetchInterval: 60_000, placeholderData: (prev) => prev });
+  const desk = useDesk();
+  const q = useQuery({ queryKey: ['today'], queryFn: () => api.get<Today>('today'), refetchInterval: 60_000 });
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const first = me.data?.name?.split(/\s+/)[0];
@@ -59,16 +59,7 @@ export default function TodayPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`${hello}${first ? `, ${first}` : ''}`} description="What needs you today. The agents handle the rest." />
-      <Tabs
-        value={desk}
-        onChange={setDesk}
-        tabs={[
-          { value: 'all', label: 'All' },
-          { value: 'india', label: 'India desk' },
-          { value: 'international', label: 'International desk' },
-        ]}
-      />
+      <PageHeader title={`${hello}${first ? `, ${first}` : ''}`} description={`What needs you today ${desk === 'india' ? 'in India' : 'abroad'}. The agents handle the rest.`} />
 
       {learn > 0 && can('knowledge:read') && (
         <Link href="/teach" className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-950/60">
@@ -190,7 +181,7 @@ export default function TodayPage() {
               {d.agents.map((a) => (
                 <li key={a.id} className="border-b border-line px-4 py-2 text-sm last:border-0">
                   <div className="font-medium">{a.name}</div>
-                  <div className="text-xs text-fg-muted">{agentLine(a)}</div>
+                  <div className="text-xs text-fg-muted">{agentLine(a, desk)}</div>
                 </li>
               ))}
             </ul>

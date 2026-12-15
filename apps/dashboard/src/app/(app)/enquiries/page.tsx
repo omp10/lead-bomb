@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardPaste, Phone } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { LeadsTabs } from '@/components/leads-tabs';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, PageHeader, Select, Spinner, Textarea, useToast } from '@/components/ui';
@@ -11,6 +10,7 @@ import { PASTE_SOURCES, SOURCE_LABEL } from '@/lib/enquiries';
 import { ago } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { Link } from '@/lib/nav';
 
 interface Enquiry {
   id: string;

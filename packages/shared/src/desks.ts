@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isInternational } from './markets';
+import { HOME_COUNTRY, marketCode } from './markets';
 
 /**
  * Desks: the India team and the International team each have their own lead owners. A new
@@ -17,7 +17,13 @@ export type DesksConfig = z.infer<typeof desksConfigSchema>;
 export const DESKS_DEFAULT: DesksConfig = { india: { ownerIds: [] }, international: { ownerIds: [] } };
 
 /** Leads without a known country belong to India. */
-export const deskFor = (country?: string | null): Desk => (isInternational(country) ? 'international' : 'india');
+export const deskFor = (country?: string | null): Desk => (!country?.trim() || marketCode(country) === HOME_COUNTRY ? 'india' : 'international');
+
+/** The panels a campaign shows in: both when it targets India and other countries. */
+export function campaignDesks(countries: readonly string[]): Desk[] {
+  const found = new Set(countries.map((c) => deskFor(c)));
+  return found.size ? DESKS.filter((d) => found.has(d)) : ['india'];
+}
 
 /** Fair split: the owner with the fewest open leads goes next (ties: the order in settings). */
 export function pickOwner(ownerIds: string[], openLeads: ReadonlyMap<string, number>): string | null {

@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { ApiEnv, Permission } from '@appzeto/shared';
 import { ENV } from '../config/env.module';
+import { DESK_HEADER, deskFromHeader } from './desk';
 import { type AuthUser, IS_PUBLIC, REQUIRED_PERMISSIONS } from './auth.decorators';
 
 export interface AccessTokenPayload {
@@ -42,7 +43,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired access token');
     }
 
-    const user: AuthUser = { id: payload.sub, email: payload.email, role: payload.role, permissions: payload.perms };
+    const user: AuthUser = { id: payload.sub, email: payload.email, role: payload.role, permissions: payload.perms, desk: deskFromHeader(req.headers[DESK_HEADER]) };
     req.user = user;
 
     const required = this.reflector.getAllAndOverride<Permission[]>(REQUIRED_PERMISSIONS, targets) ?? [];

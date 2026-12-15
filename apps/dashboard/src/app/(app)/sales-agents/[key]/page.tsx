@@ -2,12 +2,12 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
 import { Button, Card, ErrorBox, Field, Input, Notice, PageHeader, Spinner, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import type { AgentsResponse, SalesAgent } from '../page';
+import { Link } from '@/lib/nav';
 
 type ListField = 'industries' | 'searchQueries' | 'buyingSignals' | 'disqualifiers' | 'painPoints' | 'qualifyingQuestions' | 'objections';
 type TextField = 'name' | 'description' | 'targetProfile' | 'openingAngle' | 'tone';

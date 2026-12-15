@@ -2,14 +2,14 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OctagonX, Play } from 'lucide-react';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { Badge, Card, Checkbox, ConfirmButton, ErrorBox, Notice, PageHeader, Select, Spinner, Table, useToast } from '@/components/ui';
 import { api, errorMessage, qs } from '@/lib/api';
 import { ago, usd } from '@/lib/format';
 import { label, statusTone } from '@/lib/labels';
 import { useCan, useLive } from '@/lib/session';
+import { Link, usePathname, useRouter } from '@/lib/nav';
 
 const AGENTS = ['DISCOVERY', 'RESEARCH', 'AUDIT', 'MATCHING', 'QUALIFICATION', 'CONVERSATION', 'FOLLOW_UP', 'MEETING', 'KNOWLEDGE'];
 interface Control { emergencyStop: boolean; pausedAgents: string[] }

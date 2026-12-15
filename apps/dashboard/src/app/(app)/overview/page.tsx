@@ -2,12 +2,12 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Flame } from 'lucide-react';
-import Link from 'next/link';
 import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner, Stat } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ago, fmtWeekdayDate, fmtTime, inr, usd } from '@/lib/format';
 import { label, STAGES, stageTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { Link } from '@/lib/nav';
 
 interface Overview {
   stages: Record<string, number>;

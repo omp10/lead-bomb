@@ -17,9 +17,10 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { emitEvent, Prisma, upsertCompanyAndLead, upsertContact } from '@appzeto/database';
-import { assertSafeUrl, countrySpellings, FUNNEL_STAGES, HOME_COUNTRY, isInternational, JOB_PRIORITY, MARKETS, marketCode, marketFor, PERMISSIONS, QUEUES } from '@appzeto/shared';
+import { assertSafeUrl, countrySpellings, deskFor, FUNNEL_STAGES, HOME_COUNTRY, isInternational, JOB_PRIORITY, MARKETS, marketCode, marketFor, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { onDesk } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
 import { QueueService } from '../infra/ai.module';
@@ -112,7 +113,7 @@ export class LeadsService {
       stage: q.stage,
       temperature: q.temperature,
       ...(q.assignedToId ? { assignedToId: q.assignedToId } : {}),
-      ...this.countryWhere(q),
+      ...this.countryWhere(q, user),
       ...(q.q
         ? { OR: [{ company: { name: { contains: q.q, mode: 'insensitive' } } }, { company: { domain: { contains: q.q.toLowerCase() } } }] }
         : {}),
@@ -143,13 +144,13 @@ export class LeadsService {
   }
 
 /** Country / market filter on the lead's company. Several conditions combine with AND. */
-  private countryWhere(q: { country?: string; market?: 'international' | 'home' }): Prisma.LeadWhereInput {
+  private countryWhere(q: { country?: string; market?: 'international' | 'home' }, user: AuthUser): Prisma.LeadWhereInput {
     const home = countrySpellings(HOME_COUNTRY);
-    const and: Prisma.LeadWhereInput[] = [];
+    const and: Prisma.LeadWhereInput[] = [onDesk(user.desk)];
     if (q.country) and.push({ company: { country: { in: countrySpellings(q.country) } } });
     if (q.market === 'international') and.push({ company: { country: { not: null, notIn: home } } });
     if (q.market === 'home') and.push({ company: { OR: [{ country: null }, { country: { in: home } }] } });
-    return and.length ? { AND: and } : {};
+    return { AND: and };
   }
 
   /** Leads outside India by country, with funnel counts, plus the campaigns that target abroad. */
@@ -200,7 +201,7 @@ export class LeadsService {
         agentRuns: { orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, agent: true, status: true, task: true, costUsd: true, error: true, createdAt: true } },
       },
     });
-    return lead;
+    return { ...lead, desks: [deskFor(lead.company.country)] };
   }
 
   private async enqueueResearch(companyId: string, leadId: string, campaignId: string | null, force = false) {

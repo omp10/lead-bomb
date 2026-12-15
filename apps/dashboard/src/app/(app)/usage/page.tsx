@@ -1,13 +1,13 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Card, ErrorBox, Notice, PageHeader, Select, Spinner, Stat, Table } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { ago, inr, usd } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useCan } from '@/lib/session';
+import { Link } from '@/lib/nav';
 
 interface Summary {
   aiMode: string;

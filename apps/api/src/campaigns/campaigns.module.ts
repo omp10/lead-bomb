@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Param, Patch, Post } from '@nestjs/common';
 import type { Prisma } from '@appzeto/database';
-import { JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
+import { campaignDesks, JOB_PRIORITY, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -58,11 +58,12 @@ export class CampaignsService {
     private readonly audit: AuditLogService,
   ) {}
 
-  async list() {
-    const campaigns = await this.prisma.db.campaign.findMany({
+  async list(user: AuthUser) {
+    const all = await this.prisma.db.campaign.findMany({
       orderBy: { createdAt: 'desc' },
       include: { offerings: { select: { offering: { select: { id: true, name: true } } } }, _count: { select: { leads: true } } },
     });
+    const campaigns = user.desk ? all.filter((c) => campaignDesks(c.countries).includes(user.desk!)) : all;
     return campaigns.map(({ offerings, ...c }) => ({ ...c, offerings: offerings.map((o) => o.offering) }));
   }
 
@@ -82,6 +83,7 @@ export class CampaignsService {
     ]);
     return {
       ...c,
+      desks: campaignDesks(c.countries),
       offerings: c.offerings.map((o) => o.offering),
       leadsByStage: Object.fromEntries(byStage.map((s) => [s.stage, s._count._all])),
       recentDiscoveryRuns: recentRuns,
@@ -157,8 +159,8 @@ export class CampaignsController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
-  list() {
-    return this.campaigns.list();
+  list(@CurrentUser() user: AuthUser) {
+    return this.campaigns.list(user);
   }
 
   @Get(':id')

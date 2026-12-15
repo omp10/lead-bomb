@@ -3,7 +3,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ArrowLeft, Bot, CalendarPlus, Hand, Pause, Play, Send, User } from 'lucide-react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApprovalEditor } from '@/components/approval';
@@ -12,6 +11,8 @@ import { api, errorMessage } from '@/lib/api';
 import { ago, fmtDateTime } from '@/lib/format';
 import { label, statusTone, tempTone } from '@/lib/labels';
 import { useCan, useMe } from '@/lib/session';
+import type { Desk } from '@/lib/desk';
+import { Link, useRightDesk } from '@/lib/nav';
 
 interface Meta {
   kind?: string;
@@ -41,6 +42,8 @@ interface Msg {
   approvals: { id: string; type: string; status: string; reason: string | null }[];
 }
 interface Conversation {
+  /** The sides of the panel this belongs to. */
+  desks: Desk[];
   id: string;
   channel: 'EMAIL' | 'WHATSAPP' | 'WEBCHAT';
   status: string;
@@ -199,7 +202,8 @@ export default function ConversationPage() {
     bottom.current?.scrollIntoView({ block: 'end' }); // returns a promise in newer Chrome: never hand it to React as clean-up
   }, [count]);
 
-  if (q.isLoading) return <Spinner />;
+  const moving = useRightDesk(q.data?.desks);
+  if (q.isLoading || moving) return <Spinner />;
   if (q.error) return <div className="p-4"><ErrorBox error={q.error} onRetry={() => q.refetch()} /></div>;
   const c = q.data!;
 

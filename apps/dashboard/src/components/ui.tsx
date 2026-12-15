@@ -2,8 +2,8 @@
 
 import clsx from 'clsx';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
-import Link from 'next/link';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link } from '@/lib/nav';
 
 export type Tone = 'gray' | 'green' | 'amber' | 'red' | 'blue' | 'violet';
 

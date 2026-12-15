@@ -1,9 +1,11 @@
 import { Controller, Get, Injectable, Module, type MessageEvent, Query, Sse } from '@nestjs/common';
-import type { Prisma } from '@appzeto/database';
+import { deskWhere, type Prisma } from '@appzeto/database';
 import { type Permission, PERMISSIONS } from '@appzeto/shared';
 import { defer, filter, from, interval, map, merge, type Observable, scan, startWith, switchMap, takeUntil, timer } from 'rxjs';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
+import { onDesk, viaDesk, viaDeskOrNone } from '../common/desk';
+import { deskNotificationIds } from '../common/desk-notifications';
 import { ZodPipe } from '../common/zod';
 import { PrismaService } from '../infra/prisma.service';
 import { SettingsModule } from '../settings/settings.module';
@@ -47,10 +49,13 @@ export class DashboardService {
     return user.permissions.includes(p);
   }
   private leadScope(user: AuthUser): Prisma.LeadWhereInput {
-    return this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { assignedToId: user.id };
+    return { ...(this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { assignedToId: user.id }), ...onDesk(user.desk) };
   }
   private viaLead(user: AuthUser) {
-    return this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { lead: { assignedToId: user.id } };
+    return { ...(this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { lead: { assignedToId: user.id } }), ...viaDesk(user.desk) };
+  }
+  private approvalScope(user: AuthUser): Prisma.ApprovalWhereInput {
+    return { ...(this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { OR: [{ leadId: null }, { lead: { is: { assignedToId: user.id } } }] }), ...viaDeskOrNone(user.desk) };
   }
 
   async overview(user: AuthUser, tz: string) {
@@ -81,7 +86,7 @@ export class DashboardService {
       db.lead.findMany({ where: { ...leadWhere, discoveredAt: { gte: since } }, select: { discoveredAt: true } }),
       db.message.findMany({ where: { conversation: this.viaLead(user), direction: 'OUTBOUND', sentAt: { gte: since } }, select: { sentAt: true } }),
       this.can(user, PERMISSIONS.APPROVALS_DECIDE)
-        ? db.approval.count({ where: { status: 'PENDING', ...(this.can(user, PERMISSIONS.LEADS_READ_ALL) ? {} : { OR: [{ leadId: null }, { lead: { is: { assignedToId: user.id } } }] }) } })
+        ? db.approval.count({ where: { status: 'PENDING', ...this.approvalScope(user) } })
         : Promise.resolve(null),
       this.can(user, PERMISSIONS.AGENTS_READ) ? db.agentRun.count({ where: { status: 'FAILED', createdAt: { gte: new Date(Date.now() - DAY) } } }) : Promise.resolve(null),
       this.settings.get('agents.control'),
@@ -112,9 +117,9 @@ export class DashboardService {
     };
   }
 
-  runs(q: z.infer<typeof runsQuery>) {
+  runs(q: z.infer<typeof runsQuery>, user: AuthUser) {
     return this.prisma.db.agentRun.findMany({
-      where: { ...(q.status ? { status: q.status } : {}), ...(q.agent ? { agent: q.agent as never } : {}), ...(q.leadId ? { leadId: q.leadId } : {}) },
+      where: { ...(q.status ? { status: q.status } : {}), ...(q.agent ? { agent: q.agent as never } : {}), ...(q.leadId ? { leadId: q.leadId } : {}), ...(user.desk ? { AND: [{ OR: [{ leadId: null }, { lead: { is: deskWhere(user.desk) } }] }] } : {}) },
       orderBy: { createdAt: 'desc' },
       take: q.limit,
       select: {
@@ -132,8 +137,8 @@ export class DashboardService {
     const canAgents = this.can(user, PERMISSIONS.AGENTS_READ);
     const [notif, unread, appr, conv, msg, meet, lead, runs, activeRuns, control] = await Promise.all([
       db.notification.aggregate({ where: { userId: user.id }, _max: { createdAt: true } }),
-      db.notification.count({ where: { userId: user.id, readAt: null } }),
-      canApprove ? db.approval.groupBy({ by: ['status'], where: { status: 'PENDING' }, _count: { _all: true }, _max: { createdAt: true } }) : Promise.resolve([]),
+      user.desk ? deskNotificationIds(db, user.id, user.desk, { unread: true, limit: 100 }).then((ids) => ids.length) : db.notification.count({ where: { userId: user.id, readAt: null } }),
+      canApprove ? db.approval.groupBy({ by: ['status'], where: { status: 'PENDING', ...this.approvalScope(user) }, _count: { _all: true }, _max: { createdAt: true } }) : Promise.resolve([]),
       db.conversation.aggregate({ where: this.viaLead(user), _max: { updatedAt: true } }),
       db.message.aggregate({ where: { conversation: this.viaLead(user) }, _max: { createdAt: true }, _count: { _all: true } }),
       db.meeting.aggregate({ where: this.viaLead(user), _max: { updatedAt: true } }),
@@ -169,8 +174,8 @@ export class DashboardController {
 
   @Get('agents/runs')
   @RequirePermissions(PERMISSIONS.AGENTS_READ)
-  runs(@Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>) {
-    return this.service.runs(q);
+  runs(@Query(new ZodPipe(runsQuery)) q: z.infer<typeof runsQuery>, @CurrentUser() user: AuthUser) {
+    return this.service.runs(q, user);
   }
 
   /**

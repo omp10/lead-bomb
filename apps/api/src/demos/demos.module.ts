@@ -108,8 +108,9 @@ export class DemosService {
     return this.filePath(link?.asset.fileKey ?? null);
   }
 
-  async list() {
+  async list(user: AuthUser) {
     const assets = await this.prisma.db.demoAsset.findMany({
+      where: user.desk ? { desk: { in: ['ALL', user.desk === 'india' ? 'INDIA' : 'INTERNATIONAL'] } } : {},
       orderBy: [{ isActive: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { _count: { select: { links: true } } },
     });
@@ -189,8 +190,8 @@ export class DemosController {
 
   @Get('demos')
   @RequirePermissions(PERMISSIONS.OFFERINGS_READ)
-  list() {
-    return this.demos.list();
+  list(@CurrentUser() user: AuthUser) {
+    return this.demos.list(user);
   }
 
   @Post('demos')

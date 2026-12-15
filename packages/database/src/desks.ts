@@ -1,5 +1,5 @@
 import { deskFor, type DesksConfig, HOME_COUNTRY, countrySpellings, parseSetting, pickOwner, SETTINGS } from '@appzeto/shared';
-import type { Prisma, PrismaClient } from './generated/prisma/client';
+import { Prisma, type PrismaClient } from './generated/prisma/client';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -29,9 +29,17 @@ export async function pickDeskOwner(db: Db, country?: string | null): Promise<st
   return pickOwner(ids, open);
 }
 
+const homeSpellings = () => [...countrySpellings(HOME_COUNTRY), ''];
+
+/** The same filter for hand-written SQL; the Company table must be joined as "co". */
+export function deskSql(desk: 'india' | 'international'): Prisma.Sql {
+  const home = homeSpellings();
+  return desk === 'international' ? Prisma.sql`(co."country" IS NOT NULL AND co."country" <> ALL(${home}::text[]))` : Prisma.sql`(co."country" IS NULL OR co."country" = ANY(${home}::text[]))`;
+}
+
 /** Database filter for one desk (unknown countries count as India). */
 export function deskWhere(desk: 'india' | 'international'): Prisma.LeadWhereInput {
-  const home = countrySpellings(HOME_COUNTRY);
+  const home = homeSpellings();
   return desk === 'international' ? { company: { country: { not: null, notIn: home } } } : { company: { OR: [{ country: null }, { country: { in: home } }] } };
 }
 

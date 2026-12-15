@@ -1,5 +1,7 @@
 'use client';
 
+import { currentDesk } from './desk';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -32,6 +34,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers: {
       'x-az-csrf': '1',
+      'x-az-desk': currentDesk(), // lists answer with this side of the panel only
       accept: 'application/json',
       ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}),
     },

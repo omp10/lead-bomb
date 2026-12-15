@@ -2,8 +2,7 @@
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Upload } from 'lucide-react';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Badge, Button, Card, Checkbox, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Table, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage, qs } from '@/lib/api';
@@ -11,6 +10,7 @@ import { ago } from '@/lib/format';
 import { label, STAGES, stageTone, TEMPERATURES, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { LeadsTabs } from '@/components/leads-tabs';
+import { Link, usePathname, useRouter, useDesk } from '@/lib/nav';
 
 interface LeadRow {
   id: string;
@@ -40,7 +40,8 @@ function AddLeadDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const toast = useToast();
   const qc = useQueryClient();
   const router = useRouter();
-  const empty = { companyName: '', website: '', industry: '', city: '', country: 'India', phone: '', campaignId: '', contactName: '', contactTitle: '', contactEmail: '', note: '' };
+  const home = useDesk() === 'india';
+  const empty = { companyName: '', website: '', industry: '', city: '', country: home ? 'India' : '', phone: '', campaignId: '', contactName: '', contactTitle: '', contactEmail: '', note: '' };
   const [f, setF] = useState(empty);
   const [research, setResearch] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -70,7 +71,7 @@ function AddLeadDialog({ open, onClose }: { open: boolean; onClose: () => void }
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" loading={busy} disabled={!f.companyName.trim()} onClick={submit}>Add lead</Button>
+          <Button variant="primary" loading={busy} disabled={!f.companyName.trim() || (!home && !f.country.trim())} onClick={submit}>Add lead</Button>
         </>
       }
     >
@@ -79,7 +80,7 @@ function AddLeadDialog({ open, onClose }: { open: boolean; onClose: () => void }
         <Field label="Website" hint="Public sites only"><Input value={f.website} onChange={set('website')} placeholder="example.com" /></Field>
         <Field label="Industry"><Input value={f.industry} onChange={set('industry')} /></Field>
         <Field label="City"><Input value={f.city} onChange={set('city')} /></Field>
-        <Field label="Country"><Input value={f.country} onChange={set('country')} /></Field>
+        <Field label={home ? 'Country' : 'Country *'}><Input value={f.country} onChange={set('country')} /></Field>
         <Field label="Phone"><Input value={f.phone} onChange={set('phone')} /></Field>
         <Field label="Contact name"><Input value={f.contactName} onChange={set('contactName')} /></Field>
         <Field label="Contact title"><Input value={f.contactTitle} onChange={set('contactTitle')} /></Field>
@@ -97,6 +98,7 @@ function AddLeadDialog({ open, onClose }: { open: boolean; onClose: () => void }
 }
 
 function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const desk = useDesk();
   const can = useCan();
   const campaigns = useCampaigns(open && can('campaigns:read'));
   const toast = useToast();
@@ -162,6 +164,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </div>
       ) : (
         <div className="space-y-3">
+          {desk === 'international' && <Notice tone="blue">Fill the country column: a company without a country is treated as Indian and goes to the India panel.</Notice>}
           <Field label="CSV file (max 2 MB)" hint="Columns: name (or company), website, industry, city, country, phone, contact_name, contact_title, contact_email, note">
             <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
           </Field>
@@ -182,18 +185,15 @@ function LeadsInner() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const filters = { q: sp.get('q') ?? '', stage: sp.get('stage') ?? '', temperature: sp.get('temperature') ?? '', campaignId: sp.get('campaignId') ?? '', market: sp.get('market') ?? '', country: sp.get('country') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page') ?? 1) };
+  const filters = { q: sp.get('q') ?? '', stage: sp.get('stage') ?? '', temperature: sp.get('temperature') ?? '', campaignId: sp.get('campaignId') ?? '', country: sp.get('country') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page') ?? 1) };
   const [search, setSearch] = useState(filters.q);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const campaigns = useCampaigns(can('campaigns:read'));
-  const markets = useQuery({ queryKey: ['leads', 'international'], queryFn: () => api.get<MarketSummary>('leads/international') });
-  // One select for both filters: "" all, "home" India, "international" abroad, or a country code.
-  const marketValue = filters.country || filters.market;
+  const desk = useDesk();
+  const markets = useQuery({ queryKey: ['leads', 'international'], queryFn: () => api.get<MarketSummary>('leads/international'), enabled: desk === 'international' });
   const marketOptions = [
-    { value: '', label: 'All markets' },
-    { value: 'home', label: '🇮🇳 India' },
-    { value: 'international', label: '🌐 International (all)' },
+    { value: '', label: 'All countries' },
     ...(markets.data?.countries ?? []).filter((c) => /^[A-Z]{2}$/.test(c.code)).map((c) => ({ value: c.code, label: `${c.flag} ${c.name} (${c.total})` })),
     ...(filters.country && !markets.data?.countries.some((c) => c.code === filters.country) ? [{ value: filters.country, label: filters.country }] : []),
   ];
@@ -219,7 +219,7 @@ function LeadsInner() {
     <>
       <LeadsTabs />
       <PageHeader
-        title="Leads"
+        title={desk === 'india' ? 'Leads in India' : 'International leads'}
         description={q.data ? `${q.data.total} lead${q.data.total === 1 ? '' : 's'}` : undefined}
         actions={can('leads:write') && (
           <>
@@ -233,7 +233,7 @@ function LeadsInner() {
         <Select aria-label="Stage" value={filters.stage} onChange={(e) => update({ stage: e.target.value })} options={[{ value: '', label: 'All stages' }, ...STAGES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Temperature" value={filters.temperature} onChange={(e) => update({ temperature: e.target.value })} options={[{ value: '', label: 'Any temperature' }, ...TEMPERATURES.map((s) => ({ value: s, label: label(s) }))]} />
         <Select aria-label="Sort" value={filters.sort} onChange={(e) => update({ sort: e.target.value })} options={[{ value: 'newest', label: 'Newest first' }, { value: 'score', label: 'Highest score' }]} />
-        <Select aria-label="Market" value={marketValue} onChange={(e) => { const v = e.target.value; update(v === 'home' || v === 'international' || !v ? { market: v, country: '' } : { country: v, market: '' }); }} options={marketOptions} />
+        {desk === 'international' && <Select aria-label="Country" value={filters.country} onChange={(e) => update({ country: e.target.value })} options={marketOptions} />}
         {campaigns.data && campaigns.data.length > 0 && (
           <Select aria-label="Campaign" value={filters.campaignId} onChange={(e) => update({ campaignId: e.target.value })} options={[{ value: '', label: 'All campaigns' }, ...campaigns.data.map((c) => ({ value: c.id, label: c.name }))]} />
         )}

@@ -2,6 +2,7 @@
 # Adds a provider key without it appearing on screen, in a command or in the shell history.
 #   infrastructure/scripts/set-key.sh claude    Anthropic key: checks it, then switches the AI to live Claude models
 #   infrastructure/scripts/set-key.sh google    Google sign-in keys for Gmail and Calendar
+#   infrastructure/scripts/set-key.sh maps      Google Places key that finds businesses: checks it first
 # shellcheck source=infrastructure/scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 umask 077
@@ -47,7 +48,20 @@ Do this once: open Approved knowledge in the panel and re-index everything."
     set_env GOOGLE_CLIENT_SECRET "$key"
     next="Saved. Next: Setup > Integrations > Connect Gmail."
     ;;
-  *) echo "Use: set-key.sh claude   or   set-key.sh google" >&2; exit 1 ;;
+  maps)
+    echo "In Google Cloud > Credentials, use an API key limited to the Places API (New)."
+    secret key "Google Maps key" '^AIza[A-Za-z0-9_-]{30,}$'
+    headers=$(mktemp); trap 'rm -f "$headers"' EXIT
+    # Asking only for a place id is Google's free kind of search.
+    printf 'X-Goog-Api-Key: %s\nX-Goog-FieldMask: places.id\nContent-Type: application/json\n' "$key" > "$headers"
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H "@$headers" -d '{"textQuery":"cafe in Indore","pageSize":1}' https://places.googleapis.com/v1/places:searchText || true)
+    [ "$code" = 200 ] || { echo "Google did not accept the key (answer: $code). Check that Places API (New) and billing are on. Nothing saved." >&2; exit 1; }
+    echo "Key accepted."
+    cp -p .env .env.before-key
+    set_env GOOGLE_PLACES_API_KEY "$key"
+    next="Saved. Business searches now use the new key."
+    ;;
+  *) echo "Use: set-key.sh claude, set-key.sh google or set-key.sh maps" >&2; exit 1 ;;
 esac
 
 log "Restarting"

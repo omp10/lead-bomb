@@ -6,6 +6,7 @@ import { isInternational, JOB_PRIORITY, marketSwitchFor, parseSetting, SETTINGS 
 import type { Logger } from 'pino';
 import { runDiscovery } from '../agents/discovery';
 import { researchCompany } from '../agents/research';
+import { dropCompetitor } from '../agents/competitor';
 import { auditCompany } from '../audit/run-audit';
 import { qualifyLead } from '../agents/qualify';
 import type { SearchGate } from '../agents/search-gate';
@@ -82,6 +83,9 @@ export function createResearchProcessor(deps: Deps): Processor {
       },
       async (ctx) => {
         const result = await researchCompany(deps, job.data, ctx.agentRunId);
+        // A competitor stops here: no audit, no scoring, no outreach.
+        const competitor = job.data.leadId ? await dropCompetitor(deps, job.data.leadId) : null;
+        if (competitor) return { ...result, dropped: competitor };
         // Research done (or reused): audit next, which then qualifies. Without a website, qualify now.
         const [auditCfg, qCfg] = await Promise.all([deps.ai.settings.get('audit.config'), deps.ai.settings.get('qualification.config')]);
         if (auditCfg.autoAuditAfterResearch && company.website) {

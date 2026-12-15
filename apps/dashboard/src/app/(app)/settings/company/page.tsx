@@ -7,7 +7,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useRouter } from '@/lib/nav';
 
 interface Company {
-  profile: { name: string; about: string; website: string | null; basedIn: string; logoUrl: string | null };
+  profile: { name: string; about: string; website: string | null; basedIn: string; logoUrl: string | null; competitors: string[] };
   sender: { senderName: string; companyLegalName: string; companyAddress: string; aiDisclosure: string };
 }
 
@@ -18,6 +18,7 @@ export default function CompanyPage() {
   const toast = useToast();
   const q = useQuery({ queryKey: ['company'], queryFn: () => api.get<Company>('company') });
   const [f, setF] = useState<Company | null>(null);
+  const [rivals, setRivals] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Unsaved text stays when only the logo changed.
   useEffect(() => {
@@ -44,7 +45,8 @@ export default function CompanyPage() {
   };
   const save = () => {
     const { name, about, website, basedIn } = f.profile;
-    return run(() => api.put('company', { profile: { name, about, basedIn, website: website?.trim() || null }, sender: f.sender }), 'Saved. The agents use it within seconds.');
+    const competitors = rivals === null ? f.profile.competitors : [...new Set(rivals.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
+    return run(() => api.put('company', { profile: { name, about, basedIn, competitors, website: website?.trim() || null }, sender: f.sender }), 'Saved. The agents use it within seconds.');
   };
   const upload = (file: File | undefined) => {
     if (!file) return;
@@ -68,6 +70,9 @@ export default function CompanyPage() {
             </Field>
             <Field label="Website" hint="The only site the agents may link to.">
               <Input value={f.profile.website ?? ''} onChange={(e) => p('website', e.target.value)} placeholder="https://…" />
+            </Field>
+            <Field label="Competitors" hint="Business types that sell what you sell, separated by commas. They are never searched for and never become leads.">
+              <Textarea rows={4} value={rivals ?? f.profile.competitors.join(', ')} onChange={(e) => setRivals(e.target.value)} placeholder="interior designer, architect" />
             </Field>
             <div className="space-y-1">
               <div className="text-sm font-medium">Logo</div>

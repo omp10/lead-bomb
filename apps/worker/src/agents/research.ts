@@ -12,6 +12,8 @@ export const researchProfileSchema = z.object({
   businessName: z.string(),
   summary: z.string(),
   industry: z.string().nullable(),
+  /** Sells what we sell. */
+  isCompetitor: z.boolean(),
   locations: z.array(z.string()),
   customerTypes: z.array(z.string()),
   productsOrServices: z.array(z.string()),
@@ -50,6 +52,7 @@ ${UNTRUSTED_CONTENT_POLICY}
 Rules:
 - Only state what the sources support. Unknown facts stay null or empty: never guess budgets, revenue, headcount or private systems.
 - Mark each observation CONFIRMED only if it is directly stated or visible in the sources; otherwise INFERRED.
+- isCompetitor: true when this business itself sells what {{company}} sells ({{about}}), for example as an agency, developer or supplier of the same products or services. A business that only uses or needs them is not a competitor.
 - buyingSignals must quote the source text exactly in evidenceQuote. Expansion, launches, hiring for work {{company}} does, asking for a supplier or partner, and complaints about what they use today are signals. Generic marketing copy is not.
 - publicDecisionMakers: only people named on the site with a role. Do not invent anyone.
 - possibleNeeds: business needs a company like {{company}} could help with, phrased neutrally.
@@ -90,6 +93,7 @@ function mockProfile(name: string, crawl: CrawlResult, evidence: { snippet: stri
     digitalPresence: { hasOwnOnlineOrdering: null, hasOnlineBooking: null, hasMobileApp: null, reliesOnThirdPartyPlatforms: aggregators ? ['delivery/booking aggregators'] : [] },
     observations: [],
     buyingSignals: signals,
+    isCompetitor: false, // decided by the word list without AI
     publicDecisionMakers: [],
     possibleNeeds: [],
     confidence: 0.2,

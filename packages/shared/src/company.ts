@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COMPETITOR_TYPES } from './competitors';
 
 /**
  * Who this installation sells for. Every prompt, email, report and screen reads it, so the
@@ -12,6 +13,8 @@ export const companyProfileSchema = z.object({
   basedIn: z.string().trim().min(2).max(60),
   /** Path of the logo in the panel; null shows the name instead. */
   logoUrl: z.string().regex(/^\/brand\/[\w./?=-]+$/).max(200).nullable(),
+  /** Business types that sell what we sell: never searched for, never a lead. */
+  competitors: z.array(z.string().trim().min(2).max(60)).max(100).default([]),
 });
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;
 
@@ -21,6 +24,7 @@ export const COMPANY_DEFAULT: CompanyProfile = {
   website: 'https://appzeto.com',
   basedIn: 'India',
   logoUrl: '/brand/appzeto-logo.png',
+  competitors: COMPETITOR_TYPES,
 };
 
 /** Fills {{company}}, {{about}} and {{base}} in prompt instructions. */

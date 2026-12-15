@@ -2,7 +2,7 @@ import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzet
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult, type InstagramClient, instagramUsername, profileSnippet } from '@appzeto/integrations';
 import { agentEnabledFor } from '@appzeto/database';
-import { companyDedupeKey, companyHosts, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain } from '@appzeto/shared';
+import { companyDedupeKey, companyHosts, competitorType, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain, withoutCompetitorSearches } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -16,6 +16,7 @@ const classificationSchema = z.object({
     z.object({
       index: z.number().int(),
       isProspect: z.boolean(),
+      isCompetitor: z.boolean(),
       companyName: z.string().nullable(),
       industry: z.string().nullable(),
       city: z.string().nullable(),
@@ -33,12 +34,14 @@ const INTENT_RANK = { none: 0, low: 1, medium: 2, high: 3 } as const;
 const QUERY_INSTRUCTIONS = `You plan web searches that find businesses likely to need what {{company}} sells right now. {{company}} is {{about}}.
 Prefer buying-intent searches over generic lists: launches, expansions, hiring for the work {{company}} does, looking for a supplier or partner, complaints about what they use today, businesses relying on middlemen or aggregators.
 Use "places" queries for local business types in a city (e.g. "restaurant chains in Indore"), "news" for announcements, "web" for everything else.
+Never search for businesses that sell what {{company}} sells (its competitors), and avoid wordings that mostly return them, such as "app developer in Indore".
 Each query must be different from the recent ones listed. Keep queries short and natural.`;
 
 const CLASSIFY_INSTRUCTIONS = `You screen search results for the sales team of {{company}}, {{about}}.
 ${UNTRUSTED_CONTENT_POLICY}
 For each numbered result decide:
 - isProspect: is this about one specific real business (not a list, directory page, article about an industry, or job board)?
+- isCompetitor: does this business itself sell what {{company}} sells (for example as an agency, developer or supplier of the same products or services)? Its own advertising ("launch your app with us") is selling, not a buying signal.
 - companyName: the business named, or null.
 - intent: evidence that the business needs what {{company}} sells now. high = explicitly launching/hiring/seeking a partner; medium = expansion, relying on third parties, manual processes; low = a fitting business with no explicit signal; none = not relevant.
 - signal: one short sentence quoting or paraphrasing the evidence. reason: why.
@@ -77,6 +80,7 @@ function mockClassify(results: DiscoveryResult[]): z.infer<typeof classification
       return {
         index,
         isProspect: !listy,
+        isCompetitor: false, // the word list in the rules decides without AI
         companyName: r.companyName ?? r.title.split(/[|–-]/)[0]!.trim(),
         industry: null,
         city: r.city ?? null,
@@ -121,8 +125,10 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   if (campaign.status !== 'ACTIVE') return { skipped: `campaign is ${campaign.status}` };
   const agent = campaign.agent;
   if (!agentEnabledFor(agent, isInternational(campaign.countries[0]))) return { skipped: `${agent!.name} is switched off for this desk (Agents)` };
-  const industries = campaign.industries.length ? campaign.industries : (agent?.industries ?? []);
-  const templates = agent ? playbookQueries(agent.searchQueries, (campaign.cities.length ? campaign.cities : [null]).map((city) => ({ city, country: campaign.countries[0] ?? null }))) : [];
+  const us = await ai.settings.get('company.profile');
+  const buyers = (xs: string[]) => withoutCompetitorSearches(xs, (x) => x, us.competitors);
+  const industries = buyers(campaign.industries.length ? campaign.industries : (agent?.industries ?? []));
+  const templates = agent ? buyers(playbookQueries(agent.searchQueries, (campaign.cities.length ? campaign.cities : [null]).map((city) => ({ city, country: campaign.countries[0] ?? null })))) : [];
 
   const startOfDay = new Date(new Date().setUTCHours(0, 0, 0, 0));
   const createdToday = await prisma.lead.count({ where: { campaignId, createdAt: { gte: startOfDay } } });
@@ -152,7 +158,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   if (!usable.length) return { skipped: 'no discovery provider configured for this campaign (add API keys or enable DISCOVERY_MOCK)' };
   const kinds = new Set(usable.flatMap((p) => p.kinds));
 
-  const ownHosts = companyHosts(await ai.settings.get('company.profile'));
+  const ownHosts = companyHosts(us);
 
   // 1. Plan queries, avoiding recent ones.
   const recentRuns = await prisma.agentRun.findMany({
@@ -182,7 +188,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     context: { agentRunId, campaignId },
     mock: () => mockQueries({ ...campaign, industries }, offerings, cfg.queriesPerRun, kinds, recentQueries, templates),
   });
-  const queries = planned.data.queries.filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
+  const queries = withoutCompetitorSearches(planned.data.queries, (q) => q.query, us.competitors).filter((q) => kinds.has(q.kind)).slice(0, cfg.queriesPerRun);
 
   // 2. Search.
   const cc = countryCode(campaign.countries[0]);
@@ -228,6 +234,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   const seen = new Set<string>();
   const candidates: { r: DiscoveryResult; q: DiscoveryQuery; domain: string | null }[] = [];
   let filtered = 0;
+  let competitors = 0;
   for (const item of raw) {
     const site = item.r.website ?? item.r.url;
     let domain = registrableDomain(site);
@@ -238,8 +245,13 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
       continue;
     }
     seen.add(key);
+    // The name, and the business type Google gives a listing (the first part of its line).
+    if (competitorType(item.r.companyName, us.competitors) || (item.r.source === 'GOOGLE_PLACES' && competitorType(item.r.snippet.split(' · ')[0], us.competitors))) {
+      competitors++;
+      continue;
+    }
     if (domain) {
-      const existing = await prisma.company.findUnique({ where: { dedupeKey: companyDedupeKey({ domain, name: '' }) }, select: { leads: { where: { campaignId }, select: { id: true } } } });
+      const existing = await prisma.company.findUnique({ where: { dedupeKey: companyDedupeKey({ domain, name: '' }) }, select: { leads: { where: { OR: [{ campaignId }, { stage: 'DISQUALIFIED' }] }, select: { id: true } } } });
       if (existing?.leads.length) {
         filtered++;
         continue;
@@ -282,6 +294,10 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   for (const c of classified) {
     const cand = batch[c.index];
     if (!cand) continue;
+    if (c.isCompetitor || competitorType(c.companyName, us.competitors)) {
+      competitors++;
+      continue;
+    }
     if (!c.isProspect || INTENT_RANK[c.intent] < INTENT_RANK[cfg.minIntent] || !(c.companyName || cand.r.companyName)) {
       rejected++;
       continue;
@@ -319,6 +335,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     queries: queries.map((q) => q.query),
     results: raw.length,
     filteredByRules: filtered,
+    competitorsSkipped: competitors,
     classified: classified.length,
     rejectedByScreening: rejected,
     skippedByMarket,

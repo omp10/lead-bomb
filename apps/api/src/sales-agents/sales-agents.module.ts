@@ -80,7 +80,7 @@ const statsSql = (desk?: Desk) => Prisma.sql`
          COUNT(l.id) FILTER (WHERE l.stage IN ('MEETING_BOOKED','CONVERTED'))::int AS meetings,
          COUNT(l.id) FILTER (WHERE l.temperature = 'HOT')::int AS hot
   FROM "Campaign" c JOIN "Lead" l ON l."campaignId" = c.id JOIN "Company" co ON co.id = l."companyId"
-  WHERE c."agentId" IS NOT NULL ${desk ? Prisma.sql`AND ${deskSql(desk)}` : Prisma.empty}
+  WHERE c."agentId" IS NOT NULL AND l.stage <> 'DISQUALIFIED' ${desk ? Prisma.sql`AND ${deskSql(desk)}` : Prisma.empty}
   GROUP BY c."agentId"`;
 
 interface Stats { leads: number; leads7d: number; qualified: number; contacted: number; replied: number; meetings: number; hot: number }

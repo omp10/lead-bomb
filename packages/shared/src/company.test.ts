@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMPANY_DEFAULT, companyHosts, companyProfileSchema, fillCompany, senderDefaults } from './company';
 import { renderTitle } from './meetings';
 
-const acme = { name: 'Acme Interiors', about: 'an interior design studio.', website: 'https://www.acme.example/home', basedIn: 'India', logoUrl: null };
+const acme = { name: 'Acme Interiors', about: 'an interior design studio.', website: 'https://www.acme.example/home', basedIn: 'India', logoUrl: null, competitors: [] };
 
 describe('company profile', () => {
   it('has valid defaults', () => expect(companyProfileSchema.parse(COMPANY_DEFAULT)).toEqual(COMPANY_DEFAULT));

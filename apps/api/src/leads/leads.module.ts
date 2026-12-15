@@ -110,7 +110,8 @@ export class LeadsService {
     const where: Prisma.LeadWhereInput = {
       ...this.scope(user),
       campaignId: q.campaignId,
-      stage: q.stage,
+      // Disqualified leads (competitors, wrong numbers) show only when asked for or searched.
+      stage: q.stage ?? (q.q ? undefined : { not: 'DISQUALIFIED' }),
       temperature: q.temperature,
       ...(q.assignedToId ? { assignedToId: q.assignedToId } : {}),
       ...this.countryWhere(q, user),

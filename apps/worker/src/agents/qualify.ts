@@ -10,6 +10,7 @@ import {
   playbookBrief,
 } from '@appzeto/shared';
 import type { Logger } from 'pino';
+import { dropCompetitor } from './competitor';
 import { z } from 'zod';
 
 const level = z.enum(SIGNAL_LEVELS);
@@ -180,7 +181,9 @@ function mockQualification(lead: LeadForQualify, pack: PackItem[], candidates: A
 export async function qualifyLead(deps: QualifyDeps, leadId: string, agentRunId: string) {
   const { prisma, ai } = deps;
   const lead = await loadLead(prisma, leadId);
-  if (lead.stage === 'DISQUALIFIED') return { skipped: 'lead was disqualified by a person' };
+  if (lead.stage === 'DISQUALIFIED') return { skipped: 'lead is disqualified' };
+  const competitor = await dropCompetitor(deps, leadId);
+  if (competitor) return { skipped: competitor };
 
   const [qcfg, scoring] = await Promise.all([ai.settings.get('qualification.config'), ai.settings.get('scoring.config')]);
   const pack = buildPack(lead);

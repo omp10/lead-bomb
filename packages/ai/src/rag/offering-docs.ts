@@ -3,7 +3,7 @@ import type { CaseStudy, Offering } from '@appzeto/database';
 /**
  * Renders a catalogue offering as a knowledge document, so answers about products come
  * from the same admin-edited data the dashboard shows. Approved for prospect use only
- * when the offering is active and verified on appzeto.com.
+ * when the offering is active: switching it on is the owner confirming it is for sale.
  */
 export function offeringToKnowledge(offering: Offering & { caseStudies: CaseStudy[] }) {
   const lines: string[] = [
@@ -33,7 +33,7 @@ export function offeringToKnowledge(offering: Offering & { caseStudies: CaseStud
     kind: offering.kind === 'PRODUCT' ? ('PRODUCT_DOC' as const) : ('SERVICE_DOC' as const),
     content: lines.join('\n'),
     sourceUrl: offering.websiteUrl,
-    isApproved: offering.isActive && offering.verifiedOnWebsite,
+    isApproved: offering.isActive,
     isActive: offering.isActive,
   };
 }

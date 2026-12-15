@@ -98,7 +98,7 @@ export const DEFAULT_SALES_AGENTS: SalesAgentPlaybook[] = [
     qualifyingQuestions: ['Where do most of your sales come from today?', 'Roughly how many orders a month?', 'What platform is your store on?', 'Who decides on the website and marketing?'],
     objections: ['We already have a website => Our audit shows what it costs them in speed; offer a free improvement plan.', 'Marketplaces work fine => Own store keeps margin and customers; marketplaces stay for reach.'],
     tone: 'Confident, numbers-first, friendly.',
-    offeringSlugs: ['websites', 'mobile-apps', 'seo', 'digital-marketing'],
+    offeringSlugs: ['websites', 'mobile-apps', 'seo', 'digital-marketing', 'ecommerce-platform'],
     sortOrder: 40,
   },
   {

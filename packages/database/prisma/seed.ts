@@ -307,12 +307,12 @@ const OFFERINGS: OfferingSeed[] = [
 ];
 
 const CASE_STUDIES: { title: string; industry: string; summary: string; offeringSlug: string }[] = [
-  { title: 'In Play', industry: 'OTT / short drama', summary: 'Short-drama and OTT streaming app with reels-style swipe and subscriptions. 1.5 lakh+ downloads (per appzeto.com).', offeringSlug: 'ott-platform' },
-  { title: 'Abhi Karo', industry: 'Super app / pilgrimage', summary: 'Multi-service app for residents and pilgrims: restaurant delivery, cab rides and hotel bookings. 10k+ downloads (per appzeto.com).', offeringSlug: 'appzeto-all-in-one' },
-  { title: 'Tiranga Cab', industry: 'Taxi', summary: 'Ride-hailing app with dispatch, live ETA, heatmaps, automatic fares, wallet and cash. 10k+ downloads (per appzeto.com).', offeringSlug: 'appzeto-taxi' },
-  { title: 'Foodywing', industry: 'Food + quick commerce', summary: 'Multi-restaurant ordering and grocery delivery with zone-based dispatch. 10k+ downloads (per appzeto.com).', offeringSlug: 'appzeto-food' },
-  { title: 'Indian Kart', industry: 'E-commerce', summary: 'Hyperlocal multi-vendor marketplace for local shops. 5k+ downloads (per appzeto.com).', offeringSlug: 'ecommerce-platform' },
-  { title: 'Tuggo', industry: 'Food delivery', summary: 'Cloud-kitchen and multi-restaurant delivery with kitchen display panels and live rider map. 10k+ downloads (per appzeto.com).', offeringSlug: 'appzeto-food' },
+  { title: 'In Play', industry: 'OTT / short drama', summary: 'Short-drama and OTT streaming app with reels-style swipe and subscriptions. 1.5 lakh+ downloads.', offeringSlug: 'ott-platform' },
+  { title: 'Abhi Karo', industry: 'Super app / pilgrimage', summary: 'Multi-service app for residents and pilgrims: restaurant delivery, cab rides and hotel bookings. 10k+ downloads.', offeringSlug: 'appzeto-all-in-one' },
+  { title: 'Tiranga Cab', industry: 'Taxi', summary: 'Ride-hailing app with dispatch, live ETA, heatmaps, automatic fares, wallet and cash. 10k+ downloads.', offeringSlug: 'appzeto-taxi' },
+  { title: 'Foodywing', industry: 'Food + quick commerce', summary: 'Multi-restaurant ordering and grocery delivery with zone-based dispatch. 10k+ downloads.', offeringSlug: 'appzeto-food' },
+  { title: 'Indian Kart', industry: 'E-commerce', summary: 'Hyperlocal multi-vendor marketplace for local shops. 5k+ downloads.', offeringSlug: 'ecommerce-platform' },
+  { title: 'Tuggo', industry: 'Food delivery', summary: 'Cloud-kitchen and multi-restaurant delivery with kitchen display panels and live rider map. 10k+ downloads.', offeringSlug: 'appzeto-food' },
 ];
 
 async function seedRbac() {

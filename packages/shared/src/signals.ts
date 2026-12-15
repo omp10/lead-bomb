@@ -48,7 +48,7 @@ export const signalsConfigSchema = z.object({
   /** Strong interest: raises intent, no alarm */
   hot: z.array(z.string().min(2).max(80)).max(300),
   /** Words that mean they are talking money (sets budget) and time pressure (sets urgency) */
-  budget: z.array(z.string().min(2).max(80)).max(100),
+  budget: z.array(z.string().min(1).max(80)).max(100),
   urgency: z.array(z.string().min(2).max(80)).max(100),
 });
 export type SignalsConfig = z.infer<typeof signalsConfigSchema>;
@@ -77,7 +77,7 @@ export interface MessageSignal {
   urgency: boolean;
 }
 
-const norm = (s: string) => ` ${s.toLowerCase().replace(/[’']/g, "'").replace(/[^\p{L}\p{N}'₹]+/gu, ' ').trim()} `;
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[’']/g, "'").replace(/₹/g, ' ₹ ').replace(/[^\p{L}\p{N}'₹]+/gu, ' ').trim()} `;
 
 /** Buying signals in one prospect message (phrases match on word boundaries). */
 export function messageSignals(text: string, cfg: SignalsConfig = SIGNALS_DEFAULT): MessageSignal {

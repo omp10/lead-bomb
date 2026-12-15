@@ -27,7 +27,7 @@ interface Events {
 export function EventsCard() {
   const qc = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: ['events'], queryFn: () => api.get<Events>('events') });
+  const q = useQuery({ queryKey: ['engine-events'], queryFn: () => api.get<Events>('engine-events') });
   const [url, setUrl] = useState('');
   const [types, setTypes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,7 @@ export function EventsCard() {
       toast(errorMessage(e), 'error');
     } finally {
       setBusy(false);
-      qc.invalidateQueries({ queryKey: ['events'] });
+      qc.invalidateQueries({ queryKey: ['engine-events'] });
     }
   };
 
@@ -73,7 +73,7 @@ export function EventsCard() {
         )}
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" loading={busy} onClick={() => run(async () => { await api.put('settings/events.config', { url: url.trim() || null, types }); toast('Saved'); })}>Save</Button>
-          <Button disabled={busy || !d.config.url} onClick={() => run(async () => { const r = await api.post<{ ok: boolean; message: string }>('events/test'); toast(r.message, r.ok ? 'ok' : 'error'); })}>Send a test</Button>
+          <Button disabled={busy || !d.config.url} onClick={() => run(async () => { const r = await api.post<{ ok: boolean; message: string }>('engine-events/test'); toast(r.message, r.ok ? 'ok' : 'error'); })}>Send a test</Button>
           <Button variant="ghost" onClick={() => setSecret((s) => !s)}>{secret ? 'Hide' : 'Show'} signing secret</Button>
         </div>
         {secret && <p className="break-all text-xs text-fg-muted"><code>{d.signingSecret}</code><br />Optional: n8n can check the x-engine-signature header with it (HMAC-SHA256 of timestamp, a dot, and the body).</p>}

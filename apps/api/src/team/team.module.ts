@@ -113,13 +113,13 @@ export class TeamController {
     return this.team.removeKey(id, user);
   }
 
-  @Get('events')
+  @Get('engine-events')
   @RequirePermissions(PERMISSIONS.INTEGRATIONS_MANAGE)
   events() {
     return this.team.events();
   }
 
-  @Post('events/test')
+  @Post('engine-events/test')
   @HttpCode(200)
   @RequirePermissions(PERMISSIONS.INTEGRATIONS_MANAGE)
   test() {

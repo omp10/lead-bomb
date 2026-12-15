@@ -29,7 +29,7 @@ Legal entity: BudgetAddaa E-Commerce Services Pvt. Ltd. (brand "Appzeto"), Indor
 | Product | URL | Apps included |
 |---|---|---|
 | Appzeto Food | /appzeto-food | Customer, Restaurant panel, Delivery partner, Admin |
-| Appzeto Taxi | /appzeto-taxi | Rider, Driver, Admin (badge: "Arriving soon") |
+| Appzeto Taxi | /appzeto-taxi | Rider, Driver, Admin |
 | Appzeto Quick Commerce | /appzeto-quick-commerce | Customer, Store panel, Delivery partner, Admin |
 | Appzeto Pharmacy | /appzeto-pharmacy | Customer, Pharmacy panel, Delivery partner, Admin |
 | Appzeto Services (home services) | /appzeto-service-provider | Customer, Expert, Admin |

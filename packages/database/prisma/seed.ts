@@ -53,7 +53,7 @@ const OFFERINGS: OfferingSeed[] = [
     kind: 'PRODUCT',
     name: 'Appzeto Taxi',
     category: 'Ready-made platform',
-    summary: 'Ride-hailing platform with rider, driver and admin apps. Marked "Arriving soon" on the website.',
+    summary: 'Ride-hailing platform with rider, driver and admin apps.',
     features: [
       'Rider app: place search, vehicle types with upfront fares, live tracking, SOS, scheduled rides',
       'Driver app: document upload, demand heatmap, earnings',

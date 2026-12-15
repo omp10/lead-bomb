@@ -1,0 +1,80 @@
+{
+  "name": "Appzeto AI: new Google Sheet row",
+  "nodes": [
+    {
+      "id": "sheet",
+      "name": "New row",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DOMAIN/api/v1/webhooks/enquiries",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ source: 'WEBHOOK', name: $json.Name, company: $json.Company, email: $json.Email, phone: $json.Phone ? String($json.Phone) : undefined, city: $json.City, country: $json.Country, product: $json.Product, message: $json.Message }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "send-enquiry",
+      "name": "Send to Appzeto AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "New row": {
+      "main": [
+        [
+          {
+            "node": "Send to Appzeto AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

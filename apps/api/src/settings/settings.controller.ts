@@ -19,6 +19,26 @@ export class SettingsController {
     return this.settings.marketsOverview();
   }
 
+  @Get('desks/overview')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  desks() {
+    return this.settings.desksOverview();
+  }
+
+  /** Gives open leads without an owner to their desk's owners. Owned leads are not moved. */
+  @Post('desks/assign')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  assign(@CurrentUser() user: AuthUser) {
+    return this.settings.assignLeads(user.id);
+  }
+
+  @Get('backup/status')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  backup() {
+    return this.settings.backupStatus();
+  }
+
   /** Body is the full new value for the key; it is validated against that key's schema. */
   @Put(':key')
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)

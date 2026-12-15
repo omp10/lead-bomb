@@ -11,6 +11,7 @@ import { useCan } from '@/lib/session';
 import { type WhatsAppProviders, WhatsAppProviderCard } from '@/components/whatsapp-provider';
 import { LeadSourcesCard } from '@/components/lead-sources';
 import { TeamAlertsCard } from '@/components/team-alerts';
+import { BackupCard } from '@/components/backup-card';
 
 interface Integrations {
   whatsappProviders?: WhatsAppProviders;
@@ -97,6 +98,7 @@ function IntegrationsInner() {
         {whatsappProviders && <WhatsAppProviderCard providers={whatsappProviders} />}
         <LeadSourcesCard />
         <TeamAlertsCard />
+        <BackupCard />
       </div>
     </>
   );

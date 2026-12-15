@@ -1,4 +1,5 @@
 import { companyDedupeKey, normalizeCompanyName, normalizeEmail, registrableDomain } from '@appzeto/shared';
+import { pickDeskOwner } from './desks';
 import type { DiscoverySource, EvidenceKind, Prisma, PrismaClient } from './generated/prisma/client';
 
 export interface CompanyInput {
@@ -115,6 +116,8 @@ export async function upsertCompanyAndLead(db: Db, company: CompanyInput, lead: 
   let leadRow = await db.lead.findFirst({ where: { companyId: existing.id, campaignId } });
   let leadCreated = false;
   if (!leadRow) {
+    // New leads go to an owner on the desk of their country, unless the caller chose one.
+    const ownerId = lead.assignedToId ?? (await pickDeskOwner(db, existing.country));
     try {
       leadRow = await db.lead.create({
         data: {
@@ -123,7 +126,7 @@ export async function upsertCompanyAndLead(db: Db, company: CompanyInput, lead: 
           discoverySource: lead.source,
           sourceUrl: lead.sourceUrl ?? null,
           qualificationReason: lead.qualificationReason ?? null,
-          assignedToId: lead.assignedToId ?? null,
+          assignedToId: ownerId,
         },
       });
       leadCreated = true;

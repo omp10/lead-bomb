@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Button, Card, Checkbox, Dialog, ErrorBox, Field, Input, PageHeader, Select, Spinner, Table, useToast } from '@/components/ui';
+import { DesksCard } from '@/components/desks-card';
 import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { useCan, useMe } from '@/lib/session';
@@ -90,6 +91,7 @@ export default function UsersPage() {
           </tbody>
         </Table>
       </Card>
+      {can('settings:manage') && <div className="mt-4"><DesksCard /></div>}
       {editing !== undefined && <UserDialog user={editing} roles={roles.data!} onClose={() => setEditing(undefined)} />}
     </>
   );

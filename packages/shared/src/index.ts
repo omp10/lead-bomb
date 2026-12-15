@@ -15,3 +15,5 @@ export * from './demos';
 export * from './learning';
 export * from './enquiries';
 export * from './signals';
+export * from './desks';
+export * from './ab-tests';

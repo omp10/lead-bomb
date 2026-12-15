@@ -18,3 +18,5 @@ export * from './scoring-store';
 export * from './messaging';
 export * from './sales-agents';
 export * from './enquiries';
+export * from './desks';
+export * from './ab-tests';

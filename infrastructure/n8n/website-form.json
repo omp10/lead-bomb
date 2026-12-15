@@ -1,0 +1,63 @@
+{
+  "name": "Appzeto AI: website form",
+  "nodes": [
+    {
+      "id": "form",
+      "name": "Website form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "appzeto-website-form",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "appzeto-website-form",
+        "options": {}
+      },
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DOMAIN/api/v1/webhooks/enquiries",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ source: 'WEBSITE', name: $json.body.name, company: $json.body.company, email: $json.body.email, phone: $json.body.phone, city: $json.body.city, country: $json.body.country, product: $json.body.product, message: $json.body.message }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "send-enquiry",
+      "name": "Send to Appzeto AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Website form": {
+      "main": [
+        [
+          {
+            "node": "Send to Appzeto AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

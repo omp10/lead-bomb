@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
+import { AbTests } from '@/components/ab-tests';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Tabs, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { ago } from '@/lib/format';
@@ -42,7 +43,7 @@ interface Opener {
   meetings: number;
 }
 
-type Tab = 'questions' | 'examples' | 'openers';
+type Tab = 'questions' | 'examples' | 'openers' | 'tests';
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '–');
 
 export default function TeachPage() {
@@ -62,11 +63,13 @@ export default function TeachPage() {
           { value: 'questions', label: `Questions${questions.data?.length ? ` (${questions.data.length})` : ''}` },
           { value: 'examples', label: `Winning conversations${examples.data?.length ? ` (${examples.data.length})` : ''}` },
           { value: 'openers', label: 'Opener tests' },
+          { value: 'tests', label: 'Send time and demos' },
         ]}
       />
       {tab === 'questions' && <Questions q={questions} />}
       {tab === 'examples' && <Examples q={examples} />}
       {tab === 'openers' && <Openers />}
+      {tab === 'tests' && <AbTests />}
     </div>
   );
 }

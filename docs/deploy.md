@@ -10,6 +10,18 @@ internet ──443──► nginx ──► dashboard ──(internal)──► 
                         Google OAuth callback ──────────┘
 ```
 
+## Quick install
+
+On a fresh Ubuntu or Debian server with the DNS record in place, copy the code to `/opt/appzeto-ai` and run:
+
+```bash
+sudo ./install.sh
+```
+
+It asks for the domain, two email addresses and an admin password, and does sections 2 to 6 below. Run it again if it stops: it continues with the same `.env`. If the server's own Nginx already serves other sites, it only adds one site file and puts memory limits on our containers. Do the SSH and firewall hardening in section 2 yourself.
+
+The rest of this page explains each step for a manual install.
+
 ## 1. What you need
 
 | Item | Notes |
@@ -101,14 +113,19 @@ Open `https://<DOMAIN>`, sign in with the seed admin, then change the password u
 
 ```cron
 30 2 * * *  /opt/appzeto-ai/infrastructure/scripts/backup.sh     >> /var/log/appzeto-backup.log 2>&1
+0 4 * * 0   /opt/appzeto-ai/infrastructure/scripts/backup-verify.sh >> /var/log/appzeto-backup.log 2>&1
 17 3 * * *  /opt/appzeto-ai/infrastructure/scripts/renew-tls.sh  >> /var/log/appzeto-tls.log 2>&1
 ```
 
 Create the log files once: `sudo touch /var/log/appzeto-{backup,tls}.log && sudo chown deploy: /var/log/appzeto-*.log`, and the backup folder: `sudo mkdir -p /var/backups/appzeto-ai && sudo chown deploy: /var/backups/appzeto-ai`.
 
-**Backups** (`backup.sh`): nightly PostgreSQL dump (checked readable) and the storage volume (screenshots, reports), kept 14 days (`BACKUP_KEEP_DAYS`). A backup on the same server does not survive losing the server: set `BACKUP_RCLONE_REMOTE` (after `rclone config`) to copy each backup to object storage such as Backblaze B2 or S3.
+**Backups** (`backup.sh`): nightly PostgreSQL dump (checked readable) and the storage volume (screenshots, reports), kept 14 days (`BACKUP_KEEP_DAYS`). A backup on the same server does not survive losing the server: run `infrastructure/scripts/setup-offsite.sh` to also copy each one to Backblaze B2 or S3-compatible storage. Those copies are encrypted (gpg, AES-256) and include `.env`; keep the passphrase it shows in a password manager. The result shows in **Setup → Integrations → Backups**, and admins are alerted when a backup fails or none ran for 36 hours.
 
-**Restore drill** (do it once before going live, ideally on a second server): `infrastructure/scripts/restore.sh /var/backups/appzeto-ai/db-<ts>.dump /var/backups/appzeto-ai/storage-<ts>.tgz`. It asks you to type `RESTORE`, replaces all data, re-applies migrations and restarts.
+**Restore test** (`backup-verify.sh`, weekly): loads the newest backup into a temporary database and checks it, using the off-server copy when there is one. Live data is not touched.
+
+**After losing the server**: download the newest `env-*`, `db-*` and `storage-*` files, open each with `gpg --output <name> --decrypt <name>.gpg`, put the first in place as `.env`, then run `install.sh` and the restore below.
+
+**Restore**: `infrastructure/scripts/restore.sh /var/backups/appzeto-ai/db-<ts>.dump /var/backups/appzeto-ai/storage-<ts>.tgz`. It asks you to type `RESTORE`, replaces all data, re-applies migrations and restarts.
 
 **Logs** go to Docker's json-file driver, rotated at 10 MB × 5 files per container: `docker compose logs -f --tail=200 worker`. Redis keeps its queue on disk (append-only file); it is not backed up because agents reschedule their own work.
 

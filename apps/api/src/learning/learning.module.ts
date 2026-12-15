@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import type { Prisma } from '@appzeto/database';
-import { openerSegment, PERMISSIONS } from '@appzeto/shared';
+import { deskWhere, type Prisma, testResults } from '@appzeto/database';
+import { type Desk, DESKS, openerSegment, PERMISSIONS } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
@@ -16,6 +16,7 @@ import { KnowledgeModule, KnowledgeService } from '../knowledge/knowledge.module
 const answerSchema = z.object({ answer: z.string().trim().min(2).max(4_000), offeringId: z.string().max(40).nullish() });
 const decideSchema = z.object({ note: z.string().trim().max(500).nullish() });
 const openerSchema = z.object({ agentKey: z.string().max(40), city: z.string().trim().max(80).nullish(), angle: z.string().trim().min(10).max(600) });
+const todayQuery = z.object({ desk: z.enum(DESKS).optional() });
 const statusQuery = z.object({ status: z.string().max(20).optional() });
 
 @Injectable()
@@ -115,11 +116,33 @@ export class LearningService {
 
   /* ── Today: what a salesperson should do now ── */
 
-  async today(user: AuthUser) {
+  /** Send-time and demo tests with their results. */
+  async tests() {
+    const db = this.prisma.db;
+    const [variants, results, assets] = await Promise.all([
+      db.testVariant.findMany({ orderBy: [{ kind: 'asc' }, { segment: 'asc' }, { createdAt: 'asc' }] }),
+      testResults(db),
+      db.demoAsset.findMany({ select: { id: true, title: true } }),
+    ]);
+    const title = new Map(assets.map((a) => [a.id, a.title]));
+    return variants.map((v) => {
+      const r = results.get(v.id);
+      const [agent, , offerings, demoKind] = v.segment.split('|');
+      return {
+        id: v.id, kind: v.kind, status: v.status,
+        group: v.kind === 'DEMO' ? { agent, offerings, demoKind } : { market: v.segment },
+        label: v.kind === 'DEMO' ? (title.get(v.value) ?? 'Deleted demo') : `${v.value.replace('-', ':00 to ')}:00`,
+        sent: r?.sent ?? 0, wins: r?.replies ?? 0, meetings: r?.meetings ?? 0,
+      };
+    });
+  }
+
+  async today(user: AuthUser, desk?: Desk) {
     const db = this.prisma.db;
     const all = user.permissions.includes(PERMISSIONS.LEADS_READ_ALL);
-    const leadScope: Prisma.LeadWhereInput = all ? {} : { assignedToId: user.id };
-    const viaLead = all ? {} : { lead: { assignedToId: user.id } };
+    const leadScope: Prisma.LeadWhereInput = { ...(all ? {} : { assignedToId: user.id }), ...(desk ? deskWhere(desk) : {}) };
+    const everything = all && !desk;
+    const viaLead = everything ? {} : { lead: leadScope };
     const start = new Date(Date.now() - 16 * 3_600_000); // "today" in India: the last 16 hours is close enough for a status line
     const dayEnd = new Date(Date.now() + 24 * 3_600_000);
     const [hot, meetings, approvals, waiting, agents, teach, examples, enquiries] = await Promise.all([
@@ -144,7 +167,7 @@ export class LearningService {
       }),
       user.permissions.includes(PERMISSIONS.APPROVALS_DECIDE)
         ? db.approval.findMany({
-            where: { status: 'PENDING', ...(all ? {} : { lead: { is: { assignedToId: user.id } } }) },
+            where: { status: 'PENDING', ...(everything ? {} : { lead: { is: leadScope } }) },
             orderBy: { createdAt: 'asc' },
             take: 8,
             select: { id: true, type: true, reason: true, createdAt: true, lead: { select: { id: true, company: { select: { name: true } } } }, message: { select: { conversationId: true, body: true } } },
@@ -190,8 +213,14 @@ export class LearningController {
 
   @Get('today')
   @RequirePermissions(PERMISSIONS.LEADS_READ)
-  today(@CurrentUser() user: AuthUser) {
-    return this.learning.today(user);
+  today(@Query(new ZodPipe(todayQuery)) q: z.infer<typeof todayQuery>, @CurrentUser() user: AuthUser) {
+    return this.learning.today(user, q.desk);
+  }
+
+  @Get('tests')
+  @RequirePermissions(PERMISSIONS.CAMPAIGNS_READ)
+  tests() {
+    return this.learning.tests();
   }
 
   @Get('teach')

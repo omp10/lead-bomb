@@ -5,6 +5,7 @@ import type { BrowserPool } from '../browser/pool';
 import type { AgentControl } from '../runtime/agent-control';
 import type { AiService } from '@appzeto/ai';
 import { reviewOpeners } from '../learning/learning';
+import { checkBackups, reviewTests } from '../learning/ab-tests';
 import { campaignTick } from './pipeline';
 
 interface Deps {
@@ -36,7 +37,9 @@ export function createSystemProcessor({ prisma, log, control, pool, discoveryQue
         return campaignTick(prisma, discoveryQueue, log);
       }
       case 'opener-review':
-        return reviewOpeners({ prisma, ai, log });
+        return { openers: await reviewOpeners({ prisma, ai, log }), tests: await reviewTests({ prisma, log }) };
+      case 'backup-check':
+        return checkBackups(prisma);
       default:
         throw new Error(`Unknown system job: ${job.name}`);
     }

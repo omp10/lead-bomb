@@ -1,5 +1,5 @@
 import { applyLeadScore, notifyLeadOwners } from '@appzeto/database';
-import { detectLanguage, messageSignals, type Signals, type StoredSignals, UNKNOWN_SIGNALS } from '@appzeto/shared';
+import { detectLanguage, isInternational, messageSignals, type Signals, type StoredSignals, UNKNOWN_SIGNALS } from '@appzeto/shared';
 import type { ConversationDeps } from './conversation';
 
 const ULTRA_REALERT_MS = 24 * 3_600_000;
@@ -28,7 +28,7 @@ export async function onProspectMessage(
     deps.ai.settings.get('qualification.config'),
     deps.ai.settings.get('scoring.config'),
     prisma.leadScore.findUnique({ where: { leadId: m.leadId }, select: { signals: true } }),
-    prisma.lead.findUniqueOrThrow({ where: { id: m.leadId }, select: { ultraHotAt: true } }),
+    prisma.lead.findUniqueOrThrow({ where: { id: m.leadId }, select: { ultraHotAt: true, company: { select: { country: true } } } }),
   ]);
   const stored = current?.signals as StoredSignals | null;
   const ai: Signals = structuredClone(stored?.ai ?? UNKNOWN_SIGNALS);
@@ -59,18 +59,20 @@ export async function onProspectMessage(
 
   const link = `/inbox/${m.conversationId}`;
   await notifyLeadOwners(prisma, m.leadId, { type: 'lead.ultra_hot', title: `🔥 ${m.companyName} wants to buy: call now`, body: `They wrote: "${quote}"`, link });
-  await alertTeamOnWhatsApp(deps, [m.companyName, quote.slice(0, 120), link]);
+  await alertTeamOnWhatsApp(deps, [m.companyName, quote.slice(0, 120), link], lead.company.country);
   return { language: lang.language, level: sig.level };
 }
 
 /** WhatsApp alert to the team numbers in alerts.config, through an approved utility template only. */
-export async function alertTeamOnWhatsApp(deps: Pick<ConversationDeps, 'ai' | 'log' | 'channels'>, params: [string, string, string]) {
+export async function alertTeamOnWhatsApp(deps: Pick<ConversationDeps, 'ai' | 'log' | 'channels'>, params: [string, string, string], country?: string | null) {
   const a = await deps.ai.settings.get('alerts.config');
-  if (!a.whatsappTemplate || !a.whatsappNumbers.length) return 0;
+  // The International desk can have its own numbers; without them everyone gets the alert.
+  const numbers = isInternational(country) && a.internationalNumbers.length ? a.internationalNumbers : a.whatsappNumbers;
+  if (!a.whatsappTemplate || !numbers.length) return 0;
   const wa = await deps.channels.whatsapp().catch(() => null);
   if (!wa) return 0;
   let sent = 0;
-  for (const to of a.whatsappNumbers) {
+  for (const to of numbers) {
     try {
       await wa.sendTemplate(to, a.whatsappTemplate, a.templateLanguage, params.map((p) => p.replace(/[\n\t]+/g, ' ').replace(/ {4,}/g, ' ').slice(0, 200)));
       sent++;

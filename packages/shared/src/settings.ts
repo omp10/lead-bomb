@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { DESKS_DEFAULT, desksConfigSchema } from './desks';
+import { TESTS_DEFAULT, testsConfigSchema } from './ab-tests';
 import { ALERTS_DEFAULT, alertsConfigSchema, SIGNALS_DEFAULT, signalsConfigSchema } from './signals';
 import { ENQUIRIES_DEFAULT, enquiriesConfigSchema } from './enquiries';
 import { DEFAULT_MEETINGS_CONFIG, meetingsConfigSchema } from './meetings';
@@ -263,6 +265,16 @@ export const SETTINGS = {
   'alerts.config': {
     schema: alertsConfigSchema,
     default: ALERTS_DEFAULT,
+  },
+  /** Who owns new leads: the India desk and the International desk. */
+  'desks.config': {
+    schema: desksConfigSchema,
+    default: DESKS_DEFAULT,
+  },
+  /** A/B tests for the send time of first emails and for demos. */
+  'tests.config': {
+    schema: testsConfigSchema,
+    default: TESTS_DEFAULT,
   },
   /** Enquiry intake: IndiaMART, enquiry email senders and routing to sales agents. */
   'enquiries.config': {

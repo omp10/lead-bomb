@@ -1,4 +1,5 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
+import { demosForLead } from '../learning/ab-tests';
 import { onProspectMessage } from './signals';
 import { enquiriesConfig, notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
 import { receiveEnquiry } from '../enquiries/enquiries';
@@ -441,10 +442,10 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   // ── Demos this agent may share, and the custom-project brief so far ──
   const wanted = new Set([...(lead.campaign?.agent?.offeringSlugs ?? []), ...lead.matches.map((m) => m.offering.slug)]);
   const desk = isInternational(lead.company.country) ? 'INTERNATIONAL' : 'INDIA';
-  const demos = (await prisma.demoAsset.findMany({ where: { isActive: true, desk: { in: ['ALL', desk] } }, orderBy: { sortOrder: 'asc' }, take: 40 }))
-    .filter((d) => !d.offeringSlugs.length || d.offeringSlugs.some((s) => wanted.has(s)))
-    .slice(0, 10);
   const sentAssets = new Set(lead.demoLinks.map((l) => l.assetId));
+  const eligible = (await prisma.demoAsset.findMany({ where: { isActive: true, desk: { in: ['ALL', desk] } }, orderBy: { sortOrder: 'asc' }, take: 40 }))
+    .filter((d) => !d.offeringSlugs.length || d.offeringSlugs.some((s) => wanted.has(s)));
+  const demos = (await demosForLead(prisma, await deps.ai.settings.get('tests.config'), lead.campaign?.agent?.key, eligible, sentAssets)).slice(0, 10);
   const brief = (lead.projectBrief?.data ?? {}) as ProjectBriefData;
   const collectingBrief = lead.campaign?.agent?.key === 'custom_projects' || briefHasContent(brief);
 

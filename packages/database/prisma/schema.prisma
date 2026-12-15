@@ -624,6 +624,9 @@ model Lead {
   /// A/B test: which opener the first email used
   openerVariantId String?
   openerVariant   OpenerVariant? @relation(fields: [openerVariantId], references: [id], onDelete: SetNull)
+  /// A/B test: which two-hour slot the first email is sent in
+  sendTimeVariantId String?
+  sendTimeVariant   TestVariant? @relation(fields: [sendTimeVariantId], references: [id], onDelete: SetNull)
   teachQuestions  TeachQuestion[]
   enquiries       Enquiry[]
   projectBrief   ProjectBrief?
@@ -1384,6 +1387,28 @@ model OpenerVariant {
   leads Lead[]
 
   @@index([agentId, segment, status])
+}
+
+enum TestKind {
+  SEND_TIME
+  DEMO
+}
+
+/// One option in a send-time or demo test. Results are counted from leads and demo links.
+model TestVariant {
+  id        String        @id @default(cuid())
+  kind      TestKind
+  /// SEND_TIME: market code. DEMO: agent|desk|offerings|kind
+  segment   String
+  /// SEND_TIME: "10-12" (local hours). DEMO: DemoAsset id
+  value     String
+  status    VariantStatus @default(ACTIVE)
+  decidedAt DateTime?     @db.Timestamptz
+  createdAt DateTime      @default(now()) @db.Timestamptz
+
+  leads Lead[]
+
+  @@unique([kind, segment, value])
 }
 
 enum EnquirySource {

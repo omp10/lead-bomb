@@ -7,9 +7,18 @@ import { api, errorMessage } from '@/lib/api';
 
 interface AlertsConfig {
   whatsappNumbers: string[];
+  internationalNumbers: string[];
   whatsappTemplate: string | null;
   templateLanguage: string;
 }
+
+/** One number per comma or line; spaces and dashes inside a number are fine. */
+const parseNumbers = (text: string) =>
+  text
+    .split(/[,;\n]+/)
+    .map((n) => n.replace(/[^\d+]/g, ''))
+    .filter(Boolean)
+    .map((n) => (n.startsWith('+') ? n : n.length === 10 ? `+91${n}` : `+${n}`));
 
 /** Who hears about ultra-hot leads and new enquiries on WhatsApp. In-app alerts are always on. */
 export function TeamAlertsCard() {
@@ -18,22 +27,23 @@ export function TeamAlertsCard() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Record<string, unknown>>('settings') });
   const cfg = q.data?.['alerts.config'] as AlertsConfig | undefined;
   const [numbers, setNumbers] = useState('');
+  const [intl, setIntl] = useState('');
   const [template, setTemplate] = useState('');
   const [lang, setLang] = useState('en');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!cfg) return;
     setNumbers(cfg.whatsappNumbers.join(', '));
+    setIntl(cfg.internationalNumbers.join(', '));
     setTemplate(cfg.whatsappTemplate ?? '');
     setLang(cfg.templateLanguage);
   }, [cfg]);
   if (!cfg) return null;
 
   const save = async () => {
-    const list = numbers.split(/[\s,;]+/).map((n) => n.replace(/[^\d+]/g, '')).filter(Boolean).map((n) => (n.startsWith('+') ? n : n.length === 10 ? `+91${n}` : `+${n}`));
     setBusy(true);
     try {
-      await api.put('settings/alerts.config', { whatsappNumbers: list, whatsappTemplate: template.trim() || null, templateLanguage: lang.trim() || 'en' });
+      await api.put('settings/alerts.config', { whatsappNumbers: parseNumbers(numbers), internationalNumbers: parseNumbers(intl), whatsappTemplate: template.trim() || null, templateLanguage: lang.trim() || 'en' });
       toast('Saved', 'ok');
       qc.invalidateQueries({ queryKey: ['settings'] });
     } catch (e) {
@@ -52,6 +62,9 @@ export function TeamAlertsCard() {
         </p>
         <Field label="Team numbers" hint="Comma separated. 10-digit numbers get +91.">
           <Input value={numbers} onChange={(e) => setNumbers(e.target.value)} placeholder="98765 43210, +91 91234 56789" />
+        </Field>
+        <Field label="International desk numbers" hint="For leads outside India. Empty = the team numbers above get these too.">
+          <Input value={intl} onChange={(e) => setIntl(e.target.value)} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
           <Field label="Template name" hint="Empty = in-app alerts only">

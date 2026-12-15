@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Flame, GraduationCap, Inbox, MessageSquare, Phone, Video } from 'lucide-react';
 import { SOURCE_LABEL } from '@/lib/enquiries';
 import Link from 'next/link';
-import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner } from '@/components/ui';
+import { useState } from 'react';
+import { Badge, Card, Empty, ErrorBox, PageHeader, Spinner, Tabs } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ago, fmtTime, fmtWeekdayDate } from '@/lib/format';
 import { label } from '@/lib/labels';
@@ -45,7 +46,8 @@ const isUltra = (at: string | null) => Boolean(at && Date.now() - new Date(at).g
 export default function TodayPage() {
   const me = useMe();
   const can = useCan();
-  const q = useQuery({ queryKey: ['today'], queryFn: () => api.get<Today>('today'), refetchInterval: 60_000 });
+  const [desk, setDesk] = useState<'all' | 'india' | 'international'>('all');
+  const q = useQuery({ queryKey: ['today', desk], queryFn: () => api.get<Today>(desk === 'all' ? 'today' : `today?desk=${desk}`), refetchInterval: 60_000, placeholderData: (prev) => prev });
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const first = me.data?.name?.split(/\s+/)[0];
@@ -58,6 +60,15 @@ export default function TodayPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={`${hello}${first ? `, ${first}` : ''}`} description="What needs you today. The agents handle the rest." />
+      <Tabs
+        value={desk}
+        onChange={setDesk}
+        tabs={[
+          { value: 'all', label: 'All' },
+          { value: 'india', label: 'India desk' },
+          { value: 'international', label: 'International desk' },
+        ]}
+      />
 
       {learn > 0 && can('knowledge:read') && (
         <Link href="/teach" className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-950/60">

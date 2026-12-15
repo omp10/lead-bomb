@@ -1,0 +1,73 @@
+{
+  "name": "Appzeto AI: Justdial and Sulekha emails",
+  "nodes": [
+    {
+      "id": "mail",
+      "name": "Enquiry email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 2,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "from:(justdial.com OR sulekha.com)"
+        },
+        "options": {}
+      },
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DOMAIN/api/v1/webhooks/enquiries",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ source: JSON.stringify($json.from ?? '').toLowerCase().includes('sulekha') ? 'SULEKHA' : 'JUSTDIAL', externalId: $json.id, text: (($json.subject ?? '') + '\\n\\n' + ($json.text ?? '')).slice(0, 20000) }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "send-enquiry",
+      "name": "Send to Appzeto AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Enquiry email": {
+      "main": [
+        [
+          {
+            "node": "Send to Appzeto AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -2,6 +2,7 @@ import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
 import { countrySpellings, HOME_COUNTRY, inSendWindow, inWhatsAppServiceWindow, isFreeMailbox, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
+import { sendTimeWindow } from '../learning/ab-tests';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
 import type { ChannelProvider } from './channels';
@@ -96,12 +97,17 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   if (unsolicited) {
     // Abroad, cold email goes out in the prospect's own business hours and work week.
     const market = marketFor(lead.company.country);
-    const sendWin = sendWindowFor(policy.sendWindow, lead.company.country, contact.timezone);
+    const allowed = sendWindowFor(policy.sendWindow, lead.company.country, contact.timezone);
     if (!isWhatsApp && market?.businessEmailOnly && isFreeMailbox(contact.email)) return reject(`${market.name}: cold email only to business addresses, not a personal mailbox`);
     // Settings → Markets: a switched-off country waits (checked again every 6 hours) instead of being dropped.
     const sw = marketSwitchFor(await deps.ai.settings.get('markets.config'), lead.company.country);
     if (!sw.enabled) throw new DeferError(new Date(Date.now() + 6 * 3_600_000), `${sw.name} is switched off in Settings → Markets`);
-    if (!inSendWindow(sendWin)) throw new DeferError(nextSendWindowStart(sendWin), market && market.code !== 'IN' ? `Outside ${market.name} business hours` : 'Outside the send window');
+    // A/B test: a first email waits for its two-hour slot, always inside the allowed window.
+    const { window: sendWin, slot } = meta.kind === 'first_outreach' ? await sendTimeWindow(prisma, await deps.ai.settings.get('tests.config'), lead, sw.code, allowed) : { window: allowed, slot: null };
+    if (!inSendWindow(sendWin)) {
+      const why = slot && inSendWindow(allowed) ? `Waiting for its send-time test slot (${slot.replace('-', ':00 to ')}:00)` : market && market.code !== 'IN' ? `Outside ${market.name} business hours` : 'Outside the send window';
+      throw new DeferError(nextSendWindowStart(sendWin), why);
+    }
     if (meta.kind === 'first_outreach') {
       const spellings = countrySpellings(sw.code);
       const company = sw.code === HOME_COUNTRY ? { OR: [{ country: null }, { country: { in: spellings } }] } : { country: { in: spellings } };

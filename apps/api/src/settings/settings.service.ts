@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Prisma } from '@appzeto/database';
+import { assignUnownedLeads, desksConfig, deskWhere, Prisma } from '@appzeto/database';
 import { DEFAULT_MARKET_SWITCH, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { AuditLogService } from '../common/audit-log.service';
 import { PrismaService } from '../infra/prisma.service';
@@ -42,6 +42,33 @@ export class SettingsService {
       stats: stats.get(m.code) ?? { total: 0, today: 0, firstEmailsToday: 0 },
     }));
     return { tiers: MARKET_TIERS, markets };
+  }
+
+  async desksOverview() {
+    const db = this.prisma.db;
+    const open: Prisma.LeadWhereInput = { stage: { notIn: ['LOST', 'DISQUALIFIED', 'CONVERTED'] } };
+    const [config, users, india, international, unownedIndia, unownedInternational] = await Promise.all([
+      desksConfig(db),
+      db.user.findMany({ where: { isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, isSalesRep: true, role: { select: { name: true } } } }),
+      db.lead.count({ where: { ...open, ...deskWhere('india') } }),
+      db.lead.count({ where: { ...open, ...deskWhere('international') } }),
+      db.lead.count({ where: { ...open, ...deskWhere('india'), assignedToId: null } }),
+      db.lead.count({ where: { ...open, ...deskWhere('international'), assignedToId: null } }),
+    ]);
+    return { config, users, desks: { india: { open: india, unowned: unownedIndia }, international: { open: international, unowned: unownedInternational } } };
+  }
+
+  async assignLeads(userId: string) {
+    const result = await assignUnownedLeads(this.prisma.db);
+    await this.audit.record({ actorUserId: userId, action: 'desks.assign', entityType: 'Lead', metadata: result });
+    return result;
+  }
+
+  /** Written by infrastructure/scripts/backup.sh and backup-verify.sh. */
+  async backupStatus() {
+    const rows = await this.prisma.db.systemSetting.findMany({ where: { key: { in: ['backup.status', 'backup.verify'] } } });
+    const by = new Map(rows.map((r) => [r.key, r.value]));
+    return { backup: by.get('backup.status') ?? null, verify: by.get('backup.verify') ?? null };
   }
 
   async getAll(): Promise<Record<string, unknown>> {

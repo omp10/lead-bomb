@@ -96,9 +96,11 @@ export function messageSignals(text: string, cfg: SignalsConfig = SIGNALS_DEFAUL
 export const alertsConfigSchema = z.object({
   /** Team WhatsApp numbers (E.164) told about ultra-hot leads and new enquiries */
   whatsappNumbers: z.array(z.string().regex(/^\+[1-9]\d{7,14}$/)).max(20),
+  /** Numbers for the International desk; empty = the numbers above get those alerts too */
+  internationalNumbers: z.array(z.string().regex(/^\+[1-9]\d{7,14}$/)).max(20).default([]),
   /** Approved WhatsApp utility template with 3 body parameters: company, what they said, link. Empty = in-app alerts only. */
   whatsappTemplate: z.string().max(100).nullable(),
   templateLanguage: z.string().max(10),
 });
 export type AlertsConfig = z.infer<typeof alertsConfigSchema>;
-export const ALERTS_DEFAULT: AlertsConfig = { whatsappNumbers: [], whatsappTemplate: null, templateLanguage: 'en' };
+export const ALERTS_DEFAULT: AlertsConfig = { whatsappNumbers: [], internationalNumbers: [], whatsappTemplate: null, templateLanguage: 'en' };

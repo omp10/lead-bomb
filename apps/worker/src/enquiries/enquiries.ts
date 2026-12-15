@@ -79,10 +79,10 @@ export async function processEnquiry(deps: EnquiryDeps, enquiryId: string) {
   }
   const r = await ingestEnquiry(deps.prisma, e.id);
   if (!('leadId' in r) || !r.leadId) return r;
-  const lead = await deps.prisma.lead.findUniqueOrThrow({ where: { id: r.leadId }, select: { companyId: true, company: { select: { name: true, website: true, researchedAt: true } } } });
+  const lead = await deps.prisma.lead.findUniqueOrThrow({ where: { id: r.leadId }, select: { companyId: true, company: { select: { name: true, country: true, website: true, researchedAt: true } } } });
   if (deps.channels) {
     const what = [ENQUIRY_SOURCE_LABEL[e.source as keyof typeof ENQUIRY_SOURCE_LABEL] ?? e.source, e.product, e.phone].filter(Boolean).join(' · ');
-    await alertTeamOnWhatsApp({ ai: deps.ai, log: deps.log, channels: deps.channels }, [lead.company.name, `New enquiry: ${what}`, `/leads/${r.leadId}`]).catch(() => 0);
+    await alertTeamOnWhatsApp({ ai: deps.ai, log: deps.log, channels: deps.channels }, [lead.company.name, `New enquiry: ${what}`, `/leads/${r.leadId}`], lead.company.country).catch(() => 0);
   }
   if (deps.researchQueue && lead.company.website && !lead.company.researchedAt) {
     await deps.researchQueue.add('research', { companyId: lead.companyId, leadId: r.leadId, campaignId: r.campaignId ?? undefined }, { jobId: `research-${r.leadId}`, priority: JOB_PRIORITY.RESEARCH });

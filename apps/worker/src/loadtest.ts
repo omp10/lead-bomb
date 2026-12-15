@@ -110,7 +110,7 @@ async function main() {
     prisma.lead.count({ where: { id: { in: leadIds }, ultraHotAt: { not: null } } }),
     prisma.contact.groupBy({ by: ['language'], where: { company: { name: { startsWith: `Load Test ${run}` } } }, _count: { _all: true } }),
   ]);
-  const expectedUltra = Array.from({ length: n }, (_, i) => MESSAGES[i % MESSAGES.length]).filter((m) => /quotation|kab start/.test(m!)).length;
+  const expectedUltra = Array.from({ length: n }, (_, i) => MESSAGES[i % MESSAGES.length]).filter((m) => /quotation|kab start|कितने में/.test(m!)).length;
 
   console.log(
     JSON.stringify(

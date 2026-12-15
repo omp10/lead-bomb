@@ -2,7 +2,7 @@ import { type AiService, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzet
 import { type EvidenceKind, type PrismaClient, upsertCompanyAndLead } from '@appzeto/database';
 import { countryCode, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult, type InstagramClient, instagramUsername, profileSnippet } from '@appzeto/integrations';
 import { agentEnabledFor } from '@appzeto/database';
-import { companyDedupeKey, companyHosts, competitorType, countrySpellings, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain, withoutCompetitorSearches } from '@appzeto/shared';
+import { companyDedupeKey, companyHosts, competitorType, countrySpellings, excludedBusiness, EXPANSION_WORDING, HOME_COUNTRY, isInternational, isNonCompanyDomain, marketSwitchFor, playbookBrief, playbookQueries, registrableDomain, withoutCompetitorSearches } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { QuotaExceededError, type SearchGate } from './search-gate';
@@ -76,7 +76,7 @@ function mockClassify(results: DiscoveryResult[]): z.infer<typeof classification
       const text = `${r.title} ${r.snippet}`;
       const listy = /top \d+|best .* in|directory|wikipedia|list of/i.test(text);
       const high = /(hiring|looking for).{0,40}(developer|partner)|launching .{0,30}app|technology partner/i.test(text);
-      const medium = /expand|opening|zomato|swiggy|call us to book|whatsapp/i.test(text);
+      const medium = EXPANSION_WORDING.test(text) || /zomato|swiggy|call us to book|whatsapp/i.test(text);
       return {
         index,
         isProspect: !listy,
@@ -245,6 +245,10 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
       continue;
     }
     seen.add(key);
+    if (excludedBusiness(item.r.companyName, domain, cfg.excludedBusinesses)) {
+      filtered++;
+      continue;
+    }
     // The name, and the business type Google gives a listing (the first part of its line).
     if (competitorType(item.r.companyName, us.competitors) || (item.r.source === 'GOOGLE_PLACES' && competitorType(item.r.snippet.split(' · ')[0], us.competitors))) {
       competitors++;
@@ -294,6 +298,10 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
   for (const c of classified) {
     const cand = batch[c.index];
     if (!cand) continue;
+    if (excludedBusiness(c.companyName, cand.domain, cfg.excludedBusinesses)) {
+      rejected++;
+      continue;
+    }
     if (c.isCompetitor || competitorType(c.companyName, us.competitors)) {
       competitors++;
       continue;

@@ -1,7 +1,7 @@
 import { type AiService, detectInjection, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { type Prisma, type PrismaClient, upsertContact } from '@appzeto/database';
 import { isMockUrl } from '@appzeto/integrations';
-import { extractContacts } from '@appzeto/shared';
+import { EXPANSION_WORDING, extractContacts } from '@appzeto/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { type CrawlResult, crawlSite, detectTechIndicators } from '../browser/crawler';
@@ -60,9 +60,9 @@ Rules:
 
 const SIGNAL_PATTERNS: [RegExp, 'low' | 'medium' | 'high', string][] = [
   [/(hiring|looking for)[^.]{0,60}(app|mobile|software|web) (developer|agency|partner)/i, 'high', 'Looking for app/software development help'],
-  [/(technology|tech) partner/i, 'high', 'Looking for a technology partner'],
-  [/(launch|launching|planning to launch)[^.]{0,60}(app|platform)/i, 'high', 'Planning to launch an app or platform'],
-  [/(expanding|opening|coming soon|new outlets?|new branch)/i, 'medium', 'Expanding to new locations'],
+  [/(looking for|seeking|need)[^.]{0,40}(technology|tech) partner/i, 'high', 'Looking for a technology partner'],
+  [/(we(?:'re| are) launching|planning to launch|launching (?:our|a new|an|soon))[^.]{0,60}\b(app|platform)\b/i, 'high', 'Planning to launch an app or platform'],
+  [EXPANSION_WORDING, 'medium', 'Expanding to new locations'],
   [/(order online|order)[^.]{0,40}(zomato|swiggy|uber ?eats|talabat|doordash)/i, 'medium', 'Online orders rely on third-party aggregators'],
   [/(call us|whatsapp)[^.]{0,40}(book|order|prescription)/i, 'medium', 'Bookings or orders handled manually by phone/WhatsApp'],
 ];

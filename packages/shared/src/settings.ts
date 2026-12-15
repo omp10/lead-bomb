@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EXCLUDED_CHAINS } from './competitors';
 import { EVENTS_DEFAULT, eventsConfigSchema } from './team';
 import { CAPTURE_DEFAULT, captureConfigSchema } from './capture';
 import { COMPANY_DEFAULT, companyProfileSchema } from './company';
@@ -99,6 +100,8 @@ export const discoveryConfigSchema = z.object({
   minIntent: z.enum(['none', 'low', 'medium', 'high']),
   /** Extra domains never treated as a company website. */
   blockedDomains: z.array(z.string()),
+  /** Names or domains that are never leads, such as national chains run from head office. */
+  excludedBusinesses: z.array(z.string().trim().min(2).max(80)).max(500).default([]),
   /** Re-research a company only after this many days. */
   researchCacheDays: z.number().int().positive(),
 });
@@ -187,6 +190,7 @@ export const SETTINGS = {
       maxCandidatesPerRun: 20,
       minIntent: 'low' as const,
       blockedDomains: [] as string[],
+      excludedBusinesses: EXCLUDED_CHAINS,
       researchCacheDays: 30,
     },
   },

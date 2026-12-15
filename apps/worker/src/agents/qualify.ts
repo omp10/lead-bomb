@@ -1,6 +1,7 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { applyLeadScore, type PrismaClient } from '@appzeto/database';
 import {
+  EXPANSION_WORDING,
   FIT_LEVEL_SCORE,
   SCORE_DIMENSIONS,
   type ScoreDimension,
@@ -151,7 +152,7 @@ function mockQualification(lead: LeadForQualify, pack: PackItem[], candidates: A
   const gaps = pack.filter((p) => p.kind === 'WEBSITE_GAP');
   const intentItems = pack.filter((p) => ['BUYING_INTENT', 'JOB_LISTING', 'SOCIAL_POST'].includes(p.kind));
   const maxIntent = Math.max(0, ...intentItems.map((p) => p.confidence));
-  const urgencyRefs = refs((p) => /launch|this quarter|hiring|opening|expanding|coming soon/i.test(p.text));
+  const urgencyRefs = refs((p) => intentItems.includes(p) && (EXPANSION_WORDING.test(p.text) || /planning to launch|this quarter|urgent/i.test(p.text)));
   const dmRefs = refs((p) => p.kind === 'CONTACT' && /decision maker|founder|owner|director|ceo|managing/i.test(p.text));
   const sig = (lvl: (typeof SIGNAL_LEVELS)[number], r: string[], why: string) => ({ level: lvl, confidence: lvl === 'unknown' ? 0 : 0.5, evidenceRefs: r, reasoning: `[MOCK] ${why}` });
   return {

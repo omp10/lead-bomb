@@ -24,3 +24,18 @@ export function competitorType(text: string | null | undefined, types: readonly 
 
 /** A search for a competitor type finds sellers of it, even when worded as "looking for app developer". */
 export const withoutCompetitorSearches = <T>(items: T[], text: (item: T) => string, types: readonly string[]): T[] => items.filter((i) => !competitorType(text(i), types));
+
+/** National chains decide on technology at head office, so one branch is not a prospect. Editable in discovery.config. */
+export const EXCLUDED_CHAINS = [
+  'Reliance', 'relianceretail.com', 'reliancesmartbazaar.com', 'DMart', 'V-Mart', 'vmartretail.com', 'Vishal Mega Mart', 'Shoppers Stop', 'Pantaloons', 'Westside', 'Zudio', 'Max Fashion',
+  'Apollo Pharmacy', 'MedPlus', 'Wellness Forever', 'Croma', 'Tanishq', "Domino's", "McDonald's", 'KFC', 'Pizza Hut', 'Burger King', 'Starbucks', 'Cafe Coffee Day',
+  'Lakme Salon', 'Toni&Guy', 'Jawed Habib', 'VLCC', 'Blinkit', 'Zepto', 'Swiggy', 'Zomato', 'Uber',
+];
+
+/** The entry that rules this business out: a name matched as whole words, or an exact domain. */
+export function excludedBusiness(name: string | null | undefined, domain: string | null | undefined, list: readonly string[]): string | null {
+  return list.find((x) => domain && x.toLowerCase() === domain.toLowerCase()) ?? competitorType(name, list.filter((x) => !/\.[a-z]{2,}$/i.test(x)));
+}
+
+/** Wording that really announces growth. "Opening hours" and "current openings" do not. */
+export const EXPANSION_WORDING = /\b(?:(?:are|now|soon) expanding|expanding (?:to|into|our)|(?:grand|now|soon) opening|opening (?:soon|shortly|a new|our new|new|in 20\d\d|this (?:month|year))|opening (?:january|february|march|april|may|june|july|august|september|october|november|december)|coming soon|new (?:outlets?|branch(?:es)?|stores?) (?:soon|opening|coming|in))\b/i;

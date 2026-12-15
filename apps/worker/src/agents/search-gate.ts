@@ -22,9 +22,9 @@ export class SearchGate {
 
   private async quotaFor(provider: UsageProvider) {
     const q = await this.ai.settings.get('discovery.quotas');
-    if (provider === 'BRAVE_SEARCH') return { quota: q.braveMonthlyQueries, usdPerCall: q.braveUsdPer1000 / 1000 };
-    if (provider === 'GOOGLE_PLACES') return { quota: q.placesMonthlyCalls, usdPerCall: q.placesUsdPer1000 / 1000 };
-    if (provider === 'HUNTER') return { quota: q.hunterMonthlySearches, usdPerCall: q.hunterUsdPer1000 / 1000 };
+    if (provider === 'BRAVE_SEARCH') return { quota: q.braveMonthlyQueries, usdPerCall: q.braveUsdPer1000 / 1000, free: 0 };
+    if (provider === 'GOOGLE_PLACES') return { quota: q.placesMonthlyCalls, usdPerCall: q.placesUsdPer1000 / 1000, free: q.placesFreeMonthlyCalls };
+    if (provider === 'HUNTER') return { quota: q.hunterMonthlySearches, usdPerCall: q.hunterUsdPer1000 / 1000, free: 0 };
     throw new Error(`No quota configured for ${provider}`);
   }
 
@@ -43,11 +43,13 @@ export class SearchGate {
     ctx: { agentRunId?: string; campaignId?: string; leadId?: string },
     call: () => Promise<T>,
   ): Promise<T> {
-    const { quota, usdPerCall } = await this.quotaFor(provider);
+    const { quota, usdPerCall, free } = await this.quotaFor(provider);
+    let cost = 0;
     if (!isMock) {
       const used = await this.usedThisMonth(provider);
       if (used >= quota) throw new QuotaExceededError(provider, quota);
-      await this.ai.budget.assertCanSpend(usdPerCall, ctx.campaignId);
+      cost = used < free ? 0 : usdPerCall;
+      await this.ai.budget.assertCanSpend(cost, ctx.campaignId);
     }
     const result = await call();
     await this.prisma.usageLog.create({
@@ -55,7 +57,7 @@ export class SearchGate {
         provider,
         operation: isMock ? `${operation} [mock]` : operation,
         quantity: 1,
-        estimatedCostUsd: isMock ? 0 : usdPerCall,
+        estimatedCostUsd: cost,
         agentRunId: ctx.agentRunId,
         campaignId: ctx.campaignId,
         leadId: ctx.leadId,

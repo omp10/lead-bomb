@@ -194,7 +194,7 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
 
   // 2. Search.
   const cc = countryCode(campaign.countries[0]);
-  const raw: { r: DiscoveryResult; q: DiscoveryQuery }[] = [];
+  const raw: { r: DiscoveryResult; q: DiscoveryQuery; rank: number }[] = [];
   const errors: string[] = [];
   for (const [i, q] of queries.entries()) {
     // Several providers can answer the same kind (web search and Instagram): take turns.
@@ -202,12 +202,15 @@ export async function runDiscovery(deps: DiscoveryDeps, campaignId: string, agen
     const provider = options[i % options.length]!;
     const dq: DiscoveryQuery = { query: q.query, kind: q.kind, countryCode: cc, count: cfg.resultsPerQuery };
     try {
-      for (const r of await deps.gate.search(provider, dq, { agentRunId, campaignId })) raw.push({ r, q: dq });
+      (await deps.gate.search(provider, dq, { agentRunId, campaignId })).forEach((r, rank) => raw.push({ r, q: dq, rank }));
     } catch (err) {
       errors.push(`${q.query}: ${(err as Error).message}`);
       if (err instanceof QuotaExceededError) break;
     }
   }
+
+  // The best of every city first, so one city cannot use up the day's leads.
+  raw.sort((a, b) => a.rank - b.rank);
 
   // 2b. Many small businesses list only their Instagram page: read it through the official API
   // (bio, followers, and the real website when the bio has one).

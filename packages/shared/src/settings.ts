@@ -115,6 +115,8 @@ export const discoveryQuotasSchema = z.object({
   braveUsdPer1000: z.number().min(0),
   placesMonthlyCalls: z.number().int().min(0),
   placesUsdPer1000: z.number().min(0),
+  /** Google's free searches a month for this kind of search; only those beyond it cost money. Lower it if the Google account is used elsewhere too. */
+  placesFreeMonthlyCalls: z.number().int().nonnegative().default(1_000),
   hunterMonthlySearches: z.number().int().min(0),
   hunterUsdPer1000: z.number().min(0),
 });
@@ -201,6 +203,7 @@ export const SETTINGS = {
       braveUsdPer1000: 5,
       placesMonthlyCalls: 300,
       placesUsdPer1000: 35,
+      placesFreeMonthlyCalls: 1_000,
       hunterMonthlySearches: 25,
       hunterUsdPer1000: 0,
     },

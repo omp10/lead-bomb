@@ -2,6 +2,7 @@
 
 import clsx from 'clsx';
 import { Monitor, Moon, Sun } from 'lucide-react';
+import { ClaudeAccessCard } from '@/components/claude-access';
 import { Card } from '@/components/ui';
 import { type ThemeChoice, useTheme } from '@/lib/theme';
 
@@ -16,10 +17,11 @@ export default function AppearancePage() {
   return (
     <div className="max-w-2xl space-y-4">
       <div>
-        <h1 className="text-lg font-semibold">Appearance</h1>
-        <p className="text-sm text-fg-muted">Saved in this browser only. The sun and moon button in the top bar switches it too.</p>
+        <h1 className="text-lg font-semibold">My settings</h1>
+        <p className="text-sm text-fg-muted">These apply to you only.</p>
       </div>
       <Card title="Theme">
+        <p className="mb-3 text-sm text-fg-muted">Saved in this browser. The sun and moon button in the top bar switches it too.</p>
         <div role="radiogroup" aria-label="Theme" className="grid gap-3 sm:grid-cols-3">
           {OPTIONS.map((o) => {
             const Icon = o.icon;
@@ -44,6 +46,7 @@ export default function AppearancePage() {
           })}
         </div>
       </Card>
+      <ClaudeAccessCard />
     </div>
   );
 }

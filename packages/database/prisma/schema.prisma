@@ -328,6 +328,10 @@ model User {
   timezone     String    @default("Asia/Kolkata")
   /// Sales executives who can be assigned leads and meetings
   isSalesRep   Boolean   @default(false)
+  /// WhatsApp number (E.164): gets alerts and reports, and may send commands from it
+  phoneE164    String?   @unique
+  /// Local calendar day (YYYY-MM-DD) of the last morning report
+  lastReportOn String?
   lastLoginAt  DateTime? @db.Timestamptz
   createdAt    DateTime  @default(now()) @db.Timestamptz
   updatedAt    DateTime  @updatedAt @db.Timestamptz
@@ -347,6 +351,7 @@ model User {
   settingsUpdated       SystemSetting[]
   integrationsConnected IntegrationCredential[]
   scoreChanges          LeadScoreHistory[]
+  accessKeys            AccessKey[]
 
   @@index([roleId])
 }
@@ -617,6 +622,7 @@ model Lead {
   scoreHistory   LeadScoreHistory[]
   facts          LeadFact[]
   demoLinks      DemoLink[]
+  hotAlerts      HotAlert[]
   /// Set when a prospect message shows they want to buy now (quote, start date, budget); cleared after 72h by readers
   ultraHotAt      DateTime? @db.Timestamptz
   /// What they said, in their words
@@ -1172,6 +1178,66 @@ model AuditLog {
   @@index([createdAt])
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
+}
+
+/// An ultra-hot lead waiting for a person: handed to the next salesperson until someone responds.
+model HotAlert {
+  id             String         @id @default(cuid())
+  leadId         String
+  conversationId String?
+  status         HotAlertStatus @default(OPEN)
+  /// Users told so far, in order
+  notifiedIds    String[]
+  nextAt         DateTime       @db.Timestamptz
+  createdAt      DateTime       @default(now()) @db.Timestamptz
+  closedAt       DateTime?      @db.Timestamptz
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAt])
+  @@index([leadId])
+}
+
+enum HotAlertStatus {
+  OPEN
+  ANSWERED
+  MISSED
+}
+
+/// Outbox of events for n8n; delivered by the worker with retries.
+model EngineEvent {
+  id        String            @id @default(cuid())
+  type      String
+  payload   Json
+  status    EngineEventStatus @default(PENDING)
+  attempts  Int               @default(0)
+  nextAt    DateTime          @default(now()) @db.Timestamptz
+  lastError String?
+  sentAt    DateTime?         @db.Timestamptz
+  createdAt DateTime          @default(now()) @db.Timestamptz
+
+  @@index([status, nextAt])
+  @@index([createdAt])
+}
+
+enum EngineEventStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Key a person gives to Claude (MCP) so it can read what they can read. Only the hash is stored.
+model AccessKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  keyHash    String    @unique
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  lastUsedAt DateTime? @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Notification {

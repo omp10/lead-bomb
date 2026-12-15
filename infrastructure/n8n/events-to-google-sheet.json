@@ -1,0 +1,77 @@
+{
+  "name": "Appzeto AI: events to Google Sheet",
+  "nodes": [
+    {
+      "id": "event",
+      "name": "Engine event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "sales-engine-events",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sales-engine-events",
+        "options": {}
+      },
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "id": "sheet",
+      "name": "Add row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Time": "={{ $json.body.occurredAt }}",
+            "Event": "={{ $json.body.type }}",
+            "Company": "={{ $json.body.company?.name }}",
+            "City": "={{ $json.body.company?.city }}",
+            "Contact": "={{ $json.body.contact?.fullName }}",
+            "Phone": "={{ $json.body.contact?.phoneE164 ?? $json.body.company?.phone }}",
+            "Email": "={{ $json.body.contact?.email }}",
+            "Agent": "={{ $json.body.agent?.name }}",
+            "Owner": "={{ $json.body.owner?.name }}",
+            "Message": "={{ $json.body.message }}"
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        480,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Engine event": {
+      "main": [
+        [
+          {
+            "node": "Add row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

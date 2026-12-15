@@ -1,4 +1,5 @@
 import { companyDedupeKey, normalizeCompanyName, normalizeEmail, registrableDomain } from '@appzeto/shared';
+import { emitEvent } from './team';
 import { pickDeskOwner } from './desks';
 import type { DiscoverySource, EvidenceKind, Prisma, PrismaClient } from './generated/prisma/client';
 
@@ -130,6 +131,7 @@ export async function upsertCompanyAndLead(db: Db, company: CompanyInput, lead: 
         },
       });
       leadCreated = true;
+      await emitEvent(db, 'lead.created', leadRow.id);
     } catch (err) {
       if ((err as { code?: string }).code !== 'P2002') throw err;
       leadRow = await db.lead.findFirstOrThrow({ where: { companyId: existing.id, campaignId } });

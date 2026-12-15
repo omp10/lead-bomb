@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { suggestExample } from '../learning/learning';
 import { UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
-import { notifyLeadOwners, type Prisma, type PrismaClient } from '@appzeto/database';
+import { emitEvent, notifyLeadOwners, type Prisma, type PrismaClient } from '@appzeto/database';
 import { ChannelError } from '@appzeto/integrations';
 import { formatSlot, formatSlotList, generateSlots, type Interval, isValidTimeZone, JOB_PRIORITY, type MeetingsConfig, overlaps, renderTitle } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
@@ -259,6 +259,7 @@ export async function bookMeeting(
     body: `Confirmed by the prospect: "${confirmation.body.slice(0, 200)}"`,
     link: `/meetings/${meeting.id}`,
   });
+  if (!existing && !event.isMock) await emitEvent(prisma, 'meeting.booked', conv.leadId, { meeting: { id: meeting.id, startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), meetLink: event.meetLink } });
   return { meetingId: meeting.id, status: meeting.status, when, meetLink: event.meetLink, calendarMock: event.isMock };
 }
 

@@ -20,3 +20,4 @@ export * from './sales-agents';
 export * from './enquiries';
 export * from './desks';
 export * from './ab-tests';
+export * from './team';

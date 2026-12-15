@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EVENTS_DEFAULT, eventsConfigSchema } from './team';
 import { COMPANY_DEFAULT, companyProfileSchema } from './company';
 import { DESKS_DEFAULT, desksConfigSchema } from './desks';
 import { TESTS_DEFAULT, testsConfigSchema } from './ab-tests';
@@ -143,6 +144,8 @@ export const qualificationConfigSchema = z.object({
 });
 
 export const SETTINGS = {
+  /** Events posted to n8n (Setup → Integrations). */
+  'events.config': { schema: eventsConfigSchema, default: EVENTS_DEFAULT },
   /** The company this installation sells for (Setup → Company). */
   'company.profile': {
     schema: companyProfileSchema,

@@ -13,7 +13,7 @@ const TABS = [
   { href: '/settings/compliance', label: 'Compliance', perm: 'compliance:manage' },
   { href: '/settings/users', label: 'Users', perm: 'users:read' },
   { href: '/settings/markets', label: 'Markets', perm: 'settings:manage' },
-  { href: '/settings/appearance', label: 'Appearance', perm: null },
+  { href: '/settings/appearance', label: 'My settings', perm: null },
 ];
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {

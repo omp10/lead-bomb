@@ -101,6 +101,13 @@ export const alertsConfigSchema = z.object({
   /** Approved WhatsApp utility template with 3 body parameters: company, what they said, link. Empty = in-app alerts only. */
   whatsappTemplate: z.string().max(100).nullable(),
   templateLanguage: z.string().max(10),
+  /** Minutes an ultra-hot lead may wait before the next person is told; 0 = only the first person */
+  handOnMinutes: z.number().int().min(0).max(240).default(15),
+  /** Each salesperson's summary of the day, at this hour in their own time zone */
+  morningReport: z.boolean().default(true),
+  reportHour: z.number().int().min(5).max(12).default(8),
+  /** Approved WhatsApp utility template with 3 body parameters: name, summary, link. Empty = report in the app only. */
+  reportTemplate: z.string().max(100).nullable().default(null),
 });
 export type AlertsConfig = z.infer<typeof alertsConfigSchema>;
-export const ALERTS_DEFAULT: AlertsConfig = { whatsappNumbers: [], internationalNumbers: [], whatsappTemplate: null, templateLanguage: 'en' };
+export const ALERTS_DEFAULT: AlertsConfig = { whatsappNumbers: [], internationalNumbers: [], whatsappTemplate: null, templateLanguage: 'en', handOnMinutes: 15, morningReport: true, reportHour: 8, reportTemplate: null };

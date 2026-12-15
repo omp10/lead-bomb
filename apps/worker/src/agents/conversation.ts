@@ -1,7 +1,8 @@
 import { type AiService, detectInjection, ToolRegistry, searchKnowledgeTool, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { demosForLead } from '../learning/ab-tests';
 import { onProspectMessage } from './signals';
-import { enquiriesConfig, notifyLeadOwners, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { runTeamCommand } from '../team/commands';
+import { enquiriesConfig, notifyLeadOwners, teamMember, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
 import { receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
@@ -48,6 +49,17 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     await prisma.webhookEvent.update({ where: { id: ev.id }, data: { status, processedAt: new Date(), error: status === 'IGNORED' ? note.slice(0, 500) : null } });
     return { status, note, ...extra };
   };
+
+  // ── A salesperson's own number: an instruction, never a prospect ──
+  if (p.channel === 'WHATSAPP') {
+    const person = await teamMember(prisma, { phoneE164: p.from });
+    if (person) {
+      const reply = await runTeamCommand(deps, person, p.text);
+      await finish('PROCESSED', 'Team command');
+      await deps.channels.whatsapp().then((wa) => wa.sendText(person.phoneE164!, reply)).catch((err) => deps.log.warn({ err: (err as Error).message }, 'command reply not sent'));
+      return { status: 'PROCESSED', note: 'Team command', reply };
+    }
+  }
 
   // ── Find the conversation ──
   let conv = p.threadId ? await prisma.conversation.findUnique({ where: { channel_externalThreadId: { channel: p.channel, externalThreadId: p.threadId } } }) : null;

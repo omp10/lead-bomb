@@ -1,5 +1,6 @@
-import { applyLeadScore, notifyLeadOwners } from '@appzeto/database';
+import { applyLeadScore, emitEvent, notifyLeadOwners } from '@appzeto/database';
 import { detectLanguage, isInternational, messageSignals, type Signals, type StoredSignals, UNKNOWN_SIGNALS } from '@appzeto/shared';
+import { openHotAlert, panelLink } from '../team/alerts';
 import type { ConversationDeps } from './conversation';
 
 const ULTRA_REALERT_MS = 24 * 3_600_000;
@@ -10,7 +11,7 @@ const ULTRA_REALERT_MS = 24 * 3_600_000;
  * "ultra-hot" and alerts the owners (in the app, and on WhatsApp when a template is set).
  */
 export async function onProspectMessage(
-  deps: Pick<ConversationDeps, 'prisma' | 'ai' | 'log' | 'channels'>,
+  deps: Pick<ConversationDeps, 'prisma' | 'ai' | 'log' | 'channels' | 'env'>,
   m: { leadId: string; companyName: string; contactId: string | null; conversationId: string; text: string },
 ) {
   const { prisma } = deps;
@@ -59,23 +60,26 @@ export async function onProspectMessage(
 
   const link = `/inbox/${m.conversationId}`;
   await notifyLeadOwners(prisma, m.leadId, { type: 'lead.ultra_hot', title: `🔥 ${m.companyName} wants to buy: call now`, body: `They wrote: "${quote}"`, link });
-  await alertTeamOnWhatsApp(deps, [m.companyName, quote.slice(0, 120), link], lead.company.country);
+  const told = await alertTeamOnWhatsApp(deps, [m.companyName, quote.slice(0, 120), panelLink(deps, link)], lead.company.country);
+  // A person has to respond within minutes, or the lead goes to the next one.
+  await openHotAlert(deps, { leadId: m.leadId, conversationId: m.conversationId, companyName: m.companyName, quote, alreadyTold: told }).catch((err) => deps.log.warn({ err: (err as Error).message }, 'hand-on could not start'));
+  await emitEvent(prisma, 'lead.ultra_hot', m.leadId, { message: quote, conversationId: m.conversationId });
   return { language: lang.language, level: sig.level };
 }
 
-/** WhatsApp alert to the team numbers in alerts.config, through an approved utility template only. */
+/** WhatsApp alert to the team numbers in alerts.config, through an approved utility template only. Returns the numbers reached. */
 export async function alertTeamOnWhatsApp(deps: Pick<ConversationDeps, 'ai' | 'log' | 'channels'>, params: [string, string, string], country?: string | null) {
   const a = await deps.ai.settings.get('alerts.config');
   // The International desk can have its own numbers; without them everyone gets the alert.
   const numbers = isInternational(country) && a.internationalNumbers.length ? a.internationalNumbers : a.whatsappNumbers;
-  if (!a.whatsappTemplate || !numbers.length) return 0;
+  if (!a.whatsappTemplate || !numbers.length) return [];
   const wa = await deps.channels.whatsapp().catch(() => null);
-  if (!wa) return 0;
-  let sent = 0;
+  if (!wa) return [];
+  const sent: string[] = [];
   for (const to of numbers) {
     try {
       await wa.sendTemplate(to, a.whatsappTemplate, a.templateLanguage, params.map((p) => p.replace(/[\n\t]+/g, ' ').replace(/ {4,}/g, ' ').slice(0, 200)));
-      sent++;
+      sent.push(to);
     } catch (err) {
       deps.log.warn({ err: (err as Error).message }, 'team WhatsApp alert failed');
     }

@@ -105,6 +105,23 @@ export const guardedLookup = ((hostname: string, options: unknown, callback: unk
 
 const guardedAgent = new Agent({ connect: { lookup: guardedLookup }, connections: 16 });
 
+/**
+ * Posts JSON to an address an admin entered. Same network guard as safeFetch (public addresses
+ * only, checked again at connection time); redirects are not followed and the reply is not read.
+ */
+export async function safePostJson(rawUrl: string, body: string, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<number> {
+  const res = await undiciFetch(assertSafeUrl(rawUrl), {
+    method: 'POST',
+    dispatcher: guardedAgent,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { 'content-type': 'application/json', ...headers },
+    body,
+  });
+  await res.body?.cancel();
+  return res.status;
+}
+
 export interface SafeFetchOptions extends UrlGuardOptions {
   timeoutMs?: number;
   maxBytes?: number;

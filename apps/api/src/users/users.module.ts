@@ -9,6 +9,9 @@ import { PrismaService } from '../infra/prisma.service';
 
 const password = z.string().min(12, 'Password must be at least 12 characters').max(256);
 
+/** WhatsApp number for alerts, reports and commands; empty = none. */
+const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use the international format, e.g. +919826012345').nullable();
+
 const createUserSchema = z.object({
   email: z.email().max(254),
   name: z.string().min(1).max(120),
@@ -16,6 +19,7 @@ const createUserSchema = z.object({
   roleKey: z.string().min(1),
   timezone: z.string().default('Asia/Kolkata'),
   isSalesRep: z.boolean().default(false),
+  phoneE164: phone.optional(),
 });
 
 const updateUserSchema = z
@@ -25,6 +29,7 @@ const updateUserSchema = z
     roleKey: z.string().min(1),
     timezone: z.string(),
     isSalesRep: z.boolean(),
+    phoneE164: phone,
     isActive: z.boolean(),
   })
   .partial();
@@ -35,6 +40,7 @@ const publicUser = {
   name: true,
   timezone: true,
   isSalesRep: true,
+  phoneE164: true,
   isActive: true,
   lastLoginAt: true,
   createdAt: true,
@@ -59,7 +65,13 @@ export class UsersService {
     });
   }
 
+  /** Commands act as the number's owner, so one number belongs to one person. */
+  private async assertPhoneFree(phoneE164: string | null | undefined, userId?: string) {
+    if (phoneE164 && (await this.prisma.db.user.findFirst({ where: { phoneE164, ...(userId ? { id: { not: userId } } : {}) } }))) throw new ConflictException('Another user already has this WhatsApp number');
+  }
+
   async create(input: z.infer<typeof createUserSchema>, actorId: string) {
+    await this.assertPhoneFree(input.phoneE164);
     const email = input.email.toLowerCase();
     if (await this.prisma.db.user.findUnique({ where: { email } })) throw new ConflictException('Email already in use');
     const role = await this.prisma.db.role.findUnique({ where: { key: input.roleKey } });
@@ -72,6 +84,7 @@ export class UsersService {
         roleId: role.id,
         timezone: input.timezone,
         isSalesRep: input.isSalesRep,
+        phoneE164: input.phoneE164 ?? null,
       },
       select: publicUser,
     });
@@ -81,6 +94,7 @@ export class UsersService {
 
   async update(id: string, input: z.infer<typeof updateUserSchema>, actorId: string) {
     const { password: newPassword, roleKey, ...rest } = input;
+    await this.assertPhoneFree(rest.phoneE164, id);
     const role = roleKey ? await this.prisma.db.role.findUnique({ where: { key: roleKey } }) : undefined;
     if (roleKey && !role) throw new NotFoundException(`Role ${roleKey} not found`);
     const user = await this.prisma.db.$transaction(async (tx) => {

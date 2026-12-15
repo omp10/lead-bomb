@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { parse as parseCsv } from 'csv-parse/sync';
-import { Prisma, upsertCompanyAndLead, upsertContact } from '@appzeto/database';
+import { emitEvent, Prisma, upsertCompanyAndLead, upsertContact } from '@appzeto/database';
 import { assertSafeUrl, countrySpellings, FUNNEL_STAGES, HOME_COUNTRY, isInternational, JOB_PRIORITY, MARKETS, marketCode, marketFor, PERMISSIONS, QUEUES } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
@@ -275,12 +275,13 @@ export class LeadsService {
   }
 
   async update(id: string, input: z.infer<typeof updateSchema>, user: AuthUser) {
-    await this.prisma.db.lead.findFirstOrThrow({ where: { id, ...this.scope(user) }, select: { id: true } });
+    const before = await this.prisma.db.lead.findFirstOrThrow({ where: { id, ...this.scope(user) }, select: { stage: true } });
     if (input.assignedToId !== undefined && !user.permissions.includes(PERMISSIONS.LEADS_ASSIGN)) {
       throw new ForbiddenException('Missing permission: leads:assign');
     }
     const lead = await this.prisma.db.lead.update({ where: { id }, data: input });
     await this.audit.record({ actorUserId: user.id, action: 'lead.update', entityType: 'Lead', entityId: id, metadata: input as Prisma.InputJsonValue });
+    if (lead.stage === 'CONVERTED' && before.stage !== 'CONVERTED') await emitEvent(this.prisma.db, 'deal.won', id);
     return lead;
   }
 

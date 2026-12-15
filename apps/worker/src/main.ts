@@ -89,7 +89,7 @@ async function main() {
 
   // Only queues with a real processor are registered. Later stages add theirs here.
   const processors: Partial<Record<QueueName, Processor>> = {
-    [QUEUES.SYSTEM]: createSystemProcessor({ prisma, log, control, pool, discoveryQueue, ai }),
+    [QUEUES.SYSTEM]: createSystemProcessor({ prisma, log, control, pool, discoveryQueue, ai, channels, env }),
     [QUEUES.DOCUMENT_PROCESSING]: createDocumentProcessor({ prisma, ai, control, log }),
     [QUEUES.DISCOVERY]: createDiscoveryProcessor(pipelineDeps),
     [QUEUES.RESEARCH]: createResearchProcessor(pipelineDeps),
@@ -120,6 +120,8 @@ async function main() {
   await systemQueue.upsertJobScheduler('heartbeat', { every: 60_000 }, { name: 'heartbeat', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
   await systemQueue.upsertJobScheduler('opener-review', { pattern: '30 3 * * 1' }, { name: 'opener-review', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
   await systemQueue.upsertJobScheduler('backup-check', { pattern: '0 5 * * *' }, { name: 'backup-check', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
+  await systemQueue.upsertJobScheduler('team-tick', { every: 60_000 }, { name: 'team-tick', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
+  await systemQueue.upsertJobScheduler('morning-report', { every: 10 * 60_000 }, { name: 'morning-report', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
   await systemQueue.upsertJobScheduler('campaign-tick', { every: 15 * 60_000 }, { name: 'campaign-tick', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
 
   await followUpQueue.upsertJobScheduler('follow-up-tick', { every: 5 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });

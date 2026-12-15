@@ -193,3 +193,11 @@ Prospect-driven: "can we move it?" gets fresh slots, and their pick moves the ev
 ```
 
 Common codes: `400` validation, `401` not signed in / bad token, `403` missing permission, `404` not found, `409` already exists, `429` rate limited.
+
+## Team features
+
+- **WhatsApp commands.** A message from a user's own number (Setup → Users → WhatsApp number) is an instruction, not a prospect: `take over`, `pause`, `resume`, `send the food demo`, `hot`, `today`, optionally with a company name. The sender's panel permissions apply and each action is in the audit log. Needs the Meta WhatsApp webhook; AiSensy does not deliver incoming messages here.
+- **Hand-on.** An ultra-hot lead goes to its owner, then (after `alerts.config.handOnMinutes`) to the next desk owner or sales rep, 08:00–21:00 in their time zone. The lead is reassigned each time and returns to the first person if nobody responds.
+- **Morning report.** Once a day per sales rep, in the app and, with an approved template, on WhatsApp.
+- **Events.** `events.config` posts `lead.created`, `lead.ultra_hot`, `meeting.booked` and `deal.won` to an https address, signed and retried. See `infrastructure/n8n/README.md`.
+- **Claude (MCP).** `POST /api/v1/mcp`, stateless, with a personal key from Setup → My settings. Tools: `my_day`, `hot_leads`, `search_leads`, `get_lead`, `meetings`. Read-only and limited to the leads the key's owner can see.

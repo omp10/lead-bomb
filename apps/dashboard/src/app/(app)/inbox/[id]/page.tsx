@@ -195,7 +195,9 @@ export default function ConversationPage() {
   const q = useQuery({ queryKey: ['conversation', id], queryFn: () => api.get<Conversation>(`conversations/${id}`) });
   const bottom = useRef<HTMLDivElement>(null);
   const count = q.data?.messages.length;
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'end' }), [count]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: 'end' }); // returns a promise in newer Chrome: never hand it to React as clean-up
+  }, [count]);
 
   if (q.isLoading) return <Spinner />;
   if (q.error) return <div className="p-4"><ErrorBox error={q.error} onRetry={() => q.refetch()} /></div>;

@@ -32,6 +32,8 @@ case "${1:-}" in
     docker compose exec -T postgres psql -U appzeto -d appzeto -v ON_ERROR_STOP=1 -q <<'SQL'
 INSERT INTO "SystemSetting" ("key", "value", "updatedAt") VALUES ('ai.modelRouting', '{"background":"anthropic:claude-haiku-5-5","standard":"anthropic:claude-sonnet-5-5","complex":"anthropic:claude-opus-5-5","embedding":"local:hash-embedding","embeddingDimensions":1536}', now())
 ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = now();
+-- Saved price lists from before Claude was added lack its models, and an unpriced model is refused. Prices someone set stay.
+UPDATE "SystemSetting" SET "value" = '{"anthropic:claude-haiku-5-5":{"input":0.1,"cachedInput":0.01,"output":0.5},"anthropic:claude-sonnet-5-5":{"input":2,"cachedInput":0.1,"output":10},"anthropic:claude-opus-5-5":{"input":4,"cachedInput":0.2,"output":20}}'::jsonb || "value"::jsonb, "updatedAt" = now() WHERE "key" = 'ai.modelPricing';
 SQL
     next="The AI is live. Spending stops at the limits in Setup > General > budget.global.
 Do this once: open Approved knowledge in the panel and re-index everything."

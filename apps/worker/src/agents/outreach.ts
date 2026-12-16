@@ -1,7 +1,7 @@
 import { type AiService, retrieve, UNTRUSTED_CONTENT_POLICY, wrapUntrusted } from '@appzeto/ai';
 import { findSuppression, type Prisma, type PrismaClient } from '@appzeto/database';
 import { chooseOpener } from '../learning/learning';
-import { checkGuardrails, companyHosts, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
+import { checkGuardrails, companyHosts, emailRank, type GuardrailViolation, isInternational, marketGuidance, marketSwitchFor, playbookBrief } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -136,7 +136,7 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   // Pick the best reachable contact: decision makers first, never suppressed or bounced.
   const candidates = lead0.company.contacts
     .filter((c) => c.email && c.emailStatus !== 'BOUNCED' && c.emailStatus !== 'INVALID' && c.consentStatus !== 'WITHDRAWN')
-    .sort((a, b) => Number(b.id === lead0.primaryContactId) - Number(a.id === lead0.primaryContactId) || Number(b.isDecisionMaker ?? false) - Number(a.isDecisionMaker ?? false) || Number(Boolean(b.fullName)) - Number(Boolean(a.fullName)));
+    .sort((a, b) => Number(b.id === lead0.primaryContactId) - Number(a.id === lead0.primaryContactId) || Number(b.isDecisionMaker ?? false) - Number(a.isDecisionMaker ?? false) || emailRank(a.email!) - emailRank(b.email!) || Number(Boolean(b.fullName)) - Number(Boolean(a.fullName)));
   let contact = null;
   for (const c of candidates) {
     if (!(await findSuppression(prisma, { email: c.email, domain: lead0.company.domain }))) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { companyDedupeKey, extractContacts, isNonCompanyDomain, normalizeCompanyName, registrableDomain } from './domains';
+import { cleanEmail, companyDedupeKey, emailRank, extractContacts, isNonCompanyDomain, normalizeCompanyName, registrableDomain } from './domains';
 
 describe('registrableDomain', () => {
   it.each([
@@ -39,6 +39,19 @@ describe('isNonCompanyDomain', () => {
     expect(isNonCompanyDomain('spiceroute.in')).toBe(false);
     expect(isNonCompanyDomain('spiceroute.in', ['spiceroute.in'])).toBe(true);
   });
+});
+
+describe('badly read emails', () => {
+  it.each([
+    ['sales@teksons.comPhone', 'sales@teksons.com'],
+    ['care@zivaya.comadmin', 'care@zivaya.com'],
+    ['%20info@fishhouse.com', 'info@fishhouse.com'],
+    ['hi@studio.company', 'hi@studio.company'],
+    ['hi@studio.info', 'hi@studio.info'],
+    ['hi@shop.co.in', 'hi@shop.co.in'],
+    ['info@yoursite.com', null],
+  ])('%s → %s', (raw, want) => expect(cleanEmail(raw)).toBe(want));
+  it('puts job and press inboxes last', () => expect(['hr@a.com', 'info@a.com'].sort((a, b) => emailRank(a) - emailRank(b))[0]).toBe('info@a.com'));
 });
 
 describe('extractContacts', () => {

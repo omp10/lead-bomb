@@ -1,8 +1,13 @@
 import { zodTextFormat } from 'openai/helpers/zod';
 import type { ZodType } from 'zod';
+import type { TokenUsage } from '../types';
 
 export class AiOutputError extends Error {
-  constructor(message: string) {
+  /** `billed`: what the failed call used. It costs money too, so it is recorded like any other. */
+  constructor(
+    message: string,
+    readonly billed?: { model: string; usage: TokenUsage },
+  ) {
     super(message);
     this.name = 'AiOutputError';
   }

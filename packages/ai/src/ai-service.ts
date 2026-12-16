@@ -8,7 +8,7 @@ import { costUsd, UnknownModelPriceError, worstCaseCostUsd } from './pricing';
 import { AnthropicProvider } from './providers/anthropic-provider';
 import { GeminiProvider } from './providers/gemini-provider';
 import { parseModelRef, type ProviderName, RouterProvider } from './providers/router-provider';
-import { strictJsonSchema } from './providers/shared';
+import { AiOutputError, strictJsonSchema } from './providers/shared';
 import { hashEmbedding, LOCAL_EMBEDDING_MODEL, MockProvider, type MockableRequest } from './providers/mock-provider';
 import { OpenAiProvider } from './providers/openai-provider';
 import { SettingsReader } from './settings-reader';
@@ -19,6 +19,8 @@ import type { ImageInput, LlmProvider, ModelRoute, StructuredRequest, TokenUsage
 export const EMBEDDING_DIMENSIONS = 1536;
 const IMAGE_TOKEN_ESTIMATE = 1_100; // conservative per-image estimate for budgeting
 const EMBED_BATCH = 64;
+/** Callers size maxOutputTokens for the answer. Claude's thinking counts toward the same limit, so it gets its own room. */
+export const THINKING_ROOM = 4_000;
 
 export class RunLimitExceededError extends Error {
   constructor(message: string) {
@@ -85,7 +87,7 @@ export class AiService {
     // Only our own instructions are filled in; the input holds third-party text.
     const call = { ...original, instructions: fillCompany(original.instructions, company) };
     const model = routing[call.route];
-    const maxOutputTokens = call.maxOutputTokens ?? 2_000;
+    const maxOutputTokens = (call.maxOutputTokens ?? 2_000) + (model.startsWith('anthropic:') && !this.provider.isMock ? THINKING_ROOM : 0);
     const estimatedInput = estimateTokens(call.instructions + call.input) + (call.images?.length ?? 0) * IMAGE_TOKEN_ESTIMATE;
 
     await this.assertRunTokenBudget(call.context?.agentRunId, estimatedInput + maxOutputTokens);
@@ -105,7 +107,13 @@ export class AiService {
       mock: call.mock,
     };
     if (this.captureDir) await this.capture(call, model, maxOutputTokens);
-    const result = await this.provider.generateStructured(req);
+    const result = await this.provider.generateStructured(req).catch(async (err: unknown) => {
+      if (err instanceof AiOutputError && err.billed) {
+        const { model: served, usage } = err.billed;
+        await this.recordUsage(`${call.operation} [failed]`, served, usage, callCost(served, model, usage, pricing), call.context);
+      }
+      throw err;
+    });
     const cost = callCost(result.model, model, result.usage, pricing);
     await this.recordUsage(call.operation, result.model, result.usage, cost, call.context);
     return { data: result.data, model: result.model, usage: result.usage, costUsd: cost, isMock: this.provider.isMock };

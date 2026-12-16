@@ -28,7 +28,9 @@ export class AnthropicProvider implements LlmProvider {
 
   async generateStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     const res = await this.generateJson({ ...req, jsonSchema: strictJsonSchema(req.schema, req.schemaName) });
-    return { data: req.schema.parse(res.data), usage: res.usage, model: res.model };
+    const parsed = req.schema.safeParse(res.data);
+    if (!parsed.success) throw new AiOutputError(`Model output did not match the schema: ${parsed.error.message.slice(0, 300)}`, { model: res.model, usage: res.usage });
+    return { data: parsed.data, usage: res.usage, model: res.model };
   }
 
   async generateJson(req: JsonRequest): Promise<JsonResult> {
@@ -44,7 +46,7 @@ export class AnthropicProvider implements LlmProvider {
     content.push({ type: 'text', text: req.input });
 
     const fallback = FALLBACK_MODELS.test(req.model);
-    const response = await this.client.beta.messages.parse({
+    const response = await this.client.beta.messages.create({
       model: req.model,
       max_tokens: req.maxOutputTokens,
       system: [{ type: 'text', text: req.instructions, cache_control: { type: 'ephemeral' } }],
@@ -60,10 +62,15 @@ export class AnthropicProvider implements LlmProvider {
       cachedInputTokens: cacheRead,
       outputTokens: u.output_tokens,
     };
-    if (response.stop_reason === 'refusal') throw new AiOutputError(`Model declined the request (${response.stop_details?.category ?? 'no category'})`);
-    if (response.stop_reason === 'max_tokens') throw new AiOutputError('Model output incomplete: max_tokens');
-    if (response.parsed_output === null || response.parsed_output === undefined) throw new AiOutputError('Model returned no parsable output');
-    return { data: response.parsed_output, usage, model: `anthropic:${response.model}` };
+    const model = `anthropic:${response.model}`;
+    if (response.stop_reason === 'refusal') throw new AiOutputError(`Model declined the request (${response.stop_details?.category ?? 'no category'})`, { model, usage });
+    if (response.stop_reason === 'max_tokens') throw new AiOutputError('Model output incomplete: max_tokens', { model, usage });
+    const text = response.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    try {
+      return { data: JSON.parse(text), usage, model };
+    } catch {
+      throw new AiOutputError('Model returned no valid JSON', { model, usage });
+    }
   }
 
   async embed(): Promise<EmbeddingResult> {

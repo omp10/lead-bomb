@@ -43,7 +43,6 @@ const campaignSchema = z.object({
   schedule: scheduleSchema.default({ timezone: 'Asia/Kolkata', days: [1, 2, 3, 4, 5, 6], startHour: 9, endHour: 19, runsPerDay: 2 }),
   qualificationRules: z.record(z.string(), z.unknown()).nullish(),
   followUpStrategy: z.record(z.string(), z.unknown()).nullish(),
-  requireApprovalFirstOutreach: z.boolean().default(true),
   requireApprovalFollowUps: z.boolean().default(false),
   startsAt: z.coerce.date().nullish(),
   endsAt: z.coerce.date().nullish(),

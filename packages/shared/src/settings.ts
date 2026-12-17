@@ -53,7 +53,8 @@ export const agentLimitsSchema = z.object({
 });
 
 export const outreachPolicySchema = z.object({
-  requireApprovalForFirstOutreach: z.boolean(),
+  /** The "Send first emails automatically" switch of each panel. Off: a person approves every first email. */
+  autoSendFirstEmails: z.object({ india: z.boolean(), international: z.boolean() }).default({ india: false, international: false }),
   maxEmailsPerDay: z.number().int().min(0),
   maxFollowUps: z.number().int().min(0),
   minDaysBetweenFollowUps: z.number().int().positive(),
@@ -258,7 +259,7 @@ export const SETTINGS = {
     schema: outreachPolicySchema,
     // Parsed so fields with schema defaults are filled in.
     default: outreachPolicySchema.parse({
-      requireApprovalForFirstOutreach: true,
+      autoSendFirstEmails: { india: false, international: false },
       maxEmailsPerDay: 30,
       maxFollowUps: 3,
       minDaysBetweenFollowUps: 4,

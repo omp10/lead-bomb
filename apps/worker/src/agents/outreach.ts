@@ -16,12 +16,12 @@ export const emailDraftSchema = z.object({
 });
 type EmailDraft = z.infer<typeof emailDraftSchema>;
 
-const BASE_RULES = `- Load times were measured on a simulated basic phone with a slow connection: say so whenever you give one.
-- Past work: say only that we built it. Never say a client runs on, uses or was built with one of our products unless the material says exactly that.
-${UNTRUSTED_CONTENT_POLICY}
+const BASE_RULES = `${UNTRUSTED_CONTENT_POLICY}
 Writing rules:
 - Plain text, no markdown, no links, no attachments, no emojis. Do not add a signature or footer: they are added automatically.
 - Be specific and honest: mention one or two concrete observations about their business from the facts given. Never invent facts, numbers, clients or results.
+- Load times were measured on a simulated basic phone with a slow connection: say so whenever you give one.
+- Past work: say only that we built it. Never say a client runs on, uses or was built with one of our products unless the material says exactly that.
 - Never mention prices, discounts, delivery timelines or guarantees.
 - Do not pretend to know them or to have worked with them. Do not create urgency or pressure.
 - One soft call to action (reply, or a short call if useful). Respectful, warm, concise.
@@ -186,15 +186,17 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
     if (err instanceof ChannelNotConnectedError) return null;
     throw err;
   });
+  const auto = policy.autoSendFirstEmails[isInternational(lead0.company.country) ? 'international' : 'india'];
+  // A draft a person asked for is always shown to them first, whatever the switch says.
   const needsApproval =
     !channel ||
-    policy.requireApprovalForFirstOutreach ||
-    (lead0.campaign?.requireApprovalFirstOutreach ?? true) ||
+    !auto ||
+    Boolean(opts.requestedById) ||
     violations.length > 0 ||
     (isMock && !channel.isMock);
   const reasons = [
     !channel ? 'Email is not connected yet: connect Gmail before approving' : null,
-    policy.requireApprovalForFirstOutreach || lead0.campaign?.requireApprovalFirstOutreach ? 'First outreach requires approval' : null,
+    !auto ? 'First emails wait for approval (automatic sending is off)' : opts.requestedById ? 'A person asked for this draft' : null,
     violations.length ? `Guardrails: ${violations.map((v) => v.detail).join('; ')}` : null,
     isMock && !channel?.isMock ? 'Written by the mock AI' : null,
   ].filter(Boolean) as string[];

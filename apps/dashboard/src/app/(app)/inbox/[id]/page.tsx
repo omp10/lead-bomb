@@ -6,6 +6,7 @@ import { ArrowLeft, Bot, CalendarPlus, Hand, Pause, Play, Send, User } from 'luc
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApprovalEditor } from '@/components/approval';
+import { AutoSendCard } from '@/components/auto-send';
 import { Badge, Button, Card, ConfirmButton, ErrorBox, MockBadge, Notice, Spinner, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { ago, fmtDateTime } from '@/lib/format';
@@ -254,6 +255,7 @@ export default function ConversationPage() {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex-1 space-y-3 overflow-y-auto p-3 lg:p-4">
             {c.summary && <Notice tone="gray"><span className="font-medium">Earlier in this conversation: </span>{c.summary}</Notice>}
+            {visible.some((m) => m.meta?.kind === 'first_outreach' && m.status === 'PENDING_APPROVAL') && <AutoSendCard />}
             {visible.map((m) => <MessageBubble key={m.id} m={m} conv={c} />)}
             <DevSimulate convId={c.id} />
             <div ref={bottom} />

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { assignUnownedLeads, desksConfig, deskWhere, Prisma } from '@appzeto/database';
-import { DEFAULT_MARKET_SWITCH, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
+import { DEFAULT_MARKET_SWITCH, type Desk, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { AuditLogService } from '../common/audit-log.service';
 import { PrismaService } from '../infra/prisma.service';
 import { RedisService } from '../infra/redis.service';
@@ -42,6 +42,25 @@ export class SettingsService {
       stats: stats.get(m.code) ?? { total: 0, today: 0, firstEmailsToday: 0 },
     }));
     return { tiers: MARKET_TIERS, markets };
+  }
+
+  async autoSend(desk: Desk) {
+    const db = this.prisma.db;
+    const [policy, gmail, waiting, sentToday] = await Promise.all([
+      this.get('outreach.policy'),
+      db.integrationCredential.count({ where: { provider: 'GOOGLE_WORKSPACE', status: 'CONNECTED' } }),
+      db.approval.count({ where: { type: 'FIRST_OUTREACH', status: 'PENDING', lead: deskWhere(desk) } }),
+      db.message.count({ where: { sentAt: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) }, meta: { path: ['kind'], equals: 'first_outreach' }, conversation: { lead: deskWhere(desk) } } }),
+    ]);
+    return { desk, on: policy.autoSendFirstEmails[desk], gmailConnected: gmail > 0, waiting, sentToday, maxEmailsPerDay: policy.maxEmailsPerDay };
+  }
+
+  async setAutoSend(desk: Desk, body: unknown, userId: string) {
+    const on = (body as { on?: unknown } | null)?.on;
+    if (typeof on !== 'boolean') throw new BadRequestException('Send { "on": true } or { "on": false }');
+    const policy = await this.get('outreach.policy');
+    await this.set('outreach.policy', { ...policy, autoSendFirstEmails: { ...policy.autoSendFirstEmails, [desk]: on } }, userId);
+    return this.autoSend(desk);
   }
 
   async desksOverview() {

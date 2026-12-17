@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ClipboardCheck, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { ApprovalEditor } from '@/components/approval';
+import { AutoSendCard } from '@/components/auto-send';
 import { Badge, Card, Empty, ErrorBox, PageHeader, Select, Spinner, Table, Tabs } from '@/components/ui';
 import { api, qs } from '@/lib/api';
 import { ago, fmtDateTime } from '@/lib/format';
@@ -40,6 +41,7 @@ export default function ApprovalsPage() {
         description="Nothing on this list is sent or booked until a person approves it. Edit freely; your version is what goes out."
         actions={<Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: '', label: 'All types' }, ...TYPES.map((t) => ({ value: t, label: label(t) }))]} />}
       />
+      <AutoSendCard />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'PENDING', label: 'Waiting' }, { value: 'APPROVED', label: 'Approved' }, { value: 'REJECTED', label: 'Rejected' }]} />
       {q.isLoading ? (
         <Spinner />

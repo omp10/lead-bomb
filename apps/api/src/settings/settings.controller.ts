@@ -39,6 +39,19 @@ export class SettingsController {
     return this.settings.backupStatus();
   }
 
+  /** The automatic first-email switch of the open panel. */
+  @Get('auto-send')
+  @RequirePermissions(PERMISSIONS.APPROVALS_DECIDE)
+  autoSend(@CurrentUser() user: AuthUser) {
+    return this.settings.autoSend(user.desk ?? 'india');
+  }
+
+  @Put('auto-send')
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  setAutoSend(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    return this.settings.setAutoSend(user.desk ?? 'india', body, user.id);
+  }
+
   /** Body is the full new value for the key; it is validated against that key's schema. */
   @Put(':key')
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)

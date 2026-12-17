@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError, type WhatsAppChannel } from '@appzeto/integrations';
-import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
+import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, isInternational, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
 import { sendTimeWindow } from '../learning/ab-tests';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
@@ -96,6 +96,18 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
       if (contact.consentStatus !== 'GRANTED') return reject('Outside the WhatsApp 24-hour window and no recorded opt-in');
       if (!policy.whatsappTemplate) return reject('Outside the WhatsApp 24-hour window: an approved template is required (outreach.policy.whatsappTemplate)');
     }
+  }
+
+  // The automatic-sending switch was turned off while this first email waited for its turn: a person decides now.
+  if (isAi && meta.kind === 'first_outreach' && !humanApproved && !policy.autoSendFirstEmails[isInternational(lead.company.country) ? 'international' : 'india']) {
+    await prisma.$transaction(async (tx) => {
+      const held = await tx.message.updateMany({ where: { id: msg.id, status: 'QUEUED', error: null }, data: { status: 'PENDING_APPROVAL' } });
+      if (!held.count) return;
+      await tx.approval.create({
+        data: { type: 'FIRST_OUTREACH', leadId: lead.id, messageId: msg.id, payload: { subject: conv.subject, body: msg.body, to: contact.email, contactName: contact.fullName }, reason: 'Automatic sending was turned off before this email went out', requestedByAgent: 'CONVERSATION' },
+      });
+    });
+    return { held: 'automatic sending is off' };
   }
 
   // ── Pacing (unsolicited messages only; replies to the prospect go out immediately) ──

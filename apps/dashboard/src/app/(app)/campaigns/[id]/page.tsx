@@ -114,8 +114,8 @@ export default function CampaignPage() {
           submitLabel="Save changes"
           onSubmit={async (v) => {
             try {
-              const { name, description, offeringIds, industries, countries, cities, discoverySources, channels, dailyResearchLimit, dailyOutreachLimit, dailyBudgetUsd, monthlyBudgetUsd, schedule, requireApprovalFirstOutreach, requireApprovalFollowUps } = v;
-              await api.patch(`campaigns/${id}`, { name, description, offeringIds, industries, countries, cities, discoverySources, channels, dailyResearchLimit, dailyOutreachLimit, dailyBudgetUsd, monthlyBudgetUsd, schedule, requireApprovalFirstOutreach, requireApprovalFollowUps });
+              const { name, description, offeringIds, industries, countries, cities, discoverySources, channels, dailyResearchLimit, dailyOutreachLimit, dailyBudgetUsd, monthlyBudgetUsd, schedule, requireApprovalFollowUps } = v;
+              await api.patch(`campaigns/${id}`, { name, description, offeringIds, industries, countries, cities, discoverySources, channels, dailyResearchLimit, dailyOutreachLimit, dailyBudgetUsd, monthlyBudgetUsd, schedule, requireApprovalFollowUps });
               toast('Saved');
               qc.invalidateQueries({ queryKey: ['campaigns'] });
               setTab('overview');

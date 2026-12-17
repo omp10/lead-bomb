@@ -19,7 +19,6 @@ export interface CampaignInput {
   dailyBudgetUsd: number;
   monthlyBudgetUsd: number;
   schedule: { timezone: string; days: number[]; startHour: number; endHour: number; runsPerDay: number };
-  requireApprovalFirstOutreach: boolean;
   requireApprovalFollowUps: boolean;
 }
 
@@ -28,7 +27,7 @@ export const DEFAULT_CAMPAIGN: CampaignInput = {
   discoverySources: ['BRAVE_SEARCH', 'GOOGLE_PLACES'], channels: ['EMAIL'],
   dailyResearchLimit: 25, dailyOutreachLimit: 10, dailyBudgetUsd: 0.5, monthlyBudgetUsd: 10,
   schedule: { timezone: 'Asia/Kolkata', days: [1, 2, 3, 4, 5, 6], startHour: 9, endHour: 19, runsPerDay: 2 },
-  requireApprovalFirstOutreach: true, requireApprovalFollowUps: false,
+  requireApprovalFollowUps: false,
 };
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -120,7 +119,7 @@ export function CampaignForm({ initial, submitLabel, onSubmit }: { initial: Camp
       </Card>
       <Card title="Approvals">
         <div className="space-y-2">
-          <Checkbox label="A person approves every first email (recommended)" checked={v.requireApprovalFirstOutreach} onChange={(on) => set('requireApprovalFirstOutreach', on)} />
+          <p className="text-sm text-fg-muted">First emails: use the "Send first emails automatically" switch on the Approvals page.</p>
           <Checkbox label="A person approves every follow-up" checked={v.requireApprovalFollowUps} onChange={(on) => set('requireApprovalFollowUps', on)} />
         </div>
       </Card>

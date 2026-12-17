@@ -217,7 +217,6 @@ export class SalesAgentsService {
         dailyResearchLimit: input.dailyResearchLimit,
         dailyOutreachLimit: input.dailyOutreachLimit,
         schedule: { timezone: market?.timezone ?? 'Asia/Kolkata', days: market?.workDays ?? [1, 2, 3, 4, 5, 6], startHour: 9, endHour: 19, runsPerDay: 2 },
-        requireApprovalFirstOutreach: true,
         createdById: user.id,
         offerings: { create: offerings.map((o) => ({ offeringId: o.id })) },
       },

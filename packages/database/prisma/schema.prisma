@@ -485,6 +485,7 @@ model Campaign {
   qualificationRules     Json?
   /// { steps: [{ afterDays, channel, approach }] }
   followUpStrategy       Json?
+  /// Not used any more: the switch in outreach.policy.autoSendFirstEmails decides
   requireApprovalFirstOutreach Boolean  @default(true)
   requireApprovalFollowUps     Boolean  @default(false)
   createdById            String?

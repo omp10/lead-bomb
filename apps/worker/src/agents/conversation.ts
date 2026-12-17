@@ -6,7 +6,7 @@ import { enquiriesConfig, findSuppression, notifyLeadOwners, teamMember, type Pr
 import { processEnquiry, receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
-import { countryFromPhone, checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import { countryFromPhone, checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, refFromText, registrableDomain, stripQuotedReply } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -89,6 +89,15 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
       return finish('PROCESSED', r.duplicate ? 'Enquiry email already received' : `Enquiry email from ${sender.domain}`);
     }
   }
+  // ── They tapped the WhatsApp link in our email: the same lead continues here ──
+  const ref = !conv && p.channel === 'WHATSAPP' ? refFromText(p.text) : null;
+  if (ref) {
+    const mail = await prisma.conversation.findFirst({ where: { channel: 'EMAIL', id: { endsWith: ref } }, select: { leadId: true, lead: { select: { companyId: true } } } });
+    if (mail && !(await findSuppression(prisma, { phoneE164: p.from }))) {
+      const contact = await prisma.contact.create({ data: { companyId: mail.lead.companyId, fullName: p.fromName?.slice(0, 120) ?? null, phone: p.from, phoneE164: p.from, source: 'MANUAL' } });
+      conv = await prisma.conversation.create({ data: { leadId: mail.leadId, contactId: contact.id, channel: 'WHATSAPP', externalThreadId: p.from, mode: 'AI', status: 'OPEN' } });
+    }
+  }
   // ── Someone new wrote to our WhatsApp number (chat button, QR code, an ad): a lead ──
   if (!conv && p.channel === 'WHATSAPP' && (await deps.ai.settings.get('capture.config')).newChatsBecomeLeads) {
     const optOut = detectOptOut(p.text, (await deps.ai.settings.get('outreach.policy')).optOutPhrases);
@@ -169,7 +178,7 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
   if (automated === 'auto_reply') return finish('PROCESSED', 'auto-reply recorded; follow-ups continue', { messageId: message.id });
 
   // ── A real reply: stop the follow-up sequence ──
-  const pendingFu = await prisma.followUp.findMany({ where: { conversationId: fullConv.id, status: { in: ['SCHEDULED', 'PENDING_APPROVAL'] } }, select: { id: true, messageId: true } });
+  const pendingFu = await prisma.followUp.findMany({ where: { ...(p.channel === 'WEBCHAT' ? { conversationId: fullConv.id } : { leadId: lead.id }), status: { in: ['SCHEDULED', 'PENDING_APPROVAL'] } }, select: { id: true, messageId: true } });
   if (pendingFu.length) {
     await prisma.followUp.updateMany({ where: { id: { in: pendingFu.map((f) => f.id) } }, data: { status: 'CANCELLED', skipReason: 'Prospect replied' } });
     const msgIds = pendingFu.map((f) => f.messageId).filter((x): x is string => Boolean(x));

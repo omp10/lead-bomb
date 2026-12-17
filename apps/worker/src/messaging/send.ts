@@ -1,7 +1,7 @@
 import type { AiService } from '@appzeto/ai';
 import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError, type WhatsAppChannel } from '@appzeto/integrations';
-import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, isInternational, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type WorkerEnv } from '@appzeto/shared';
+import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, isInternational, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, whatsappEmailUrl, type WorkerEnv } from '@appzeto/shared';
 import { sendTimeWindow } from '../learning/ab-tests';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
@@ -179,6 +179,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
           companyLegalName: policy.companyLegalName,
           companyAddress: policy.companyAddress,
           unsubscribeUrl: unsub,
+          whatsappUrl: whatsappEmailUrl(await deps.ai.settings.get('capture.config'), (await deps.ai.settings.get('company.profile')).name, conv.id),
           aiWritten: isAi,
         });
         const subject = conv.subject ?? `Hello from ${policy.senderName}`;

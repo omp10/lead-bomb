@@ -22,6 +22,13 @@ describe('composeEmail', () => {
   it('omits the AI disclosure for human-written emails', () => {
     expect(composeEmail('Hello', { ...footer, aiWritten: false }).text).not.toContain(footer.aiDisclosure);
   });
+  it('offers WhatsApp only when there is a link', () => {
+    const url = 'https://wa.me/919876543210?text=Hi%20there';
+    const { text, html } = composeEmail('Hello', { ...footer, aiWritten: true, whatsappUrl: url });
+    expect(text).toContain(url);
+    expect(html).toContain(`href="${url}"`);
+    expect(composeEmail('Hello', { ...footer, aiWritten: true, whatsappUrl: null }).text).not.toContain('WhatsApp');
+  });
   it('escapes HTML in the body', () => {
     expect(composeEmail('<script>alert(1)</script>', { ...footer, aiWritten: true }).html).not.toContain('<script>');
   });

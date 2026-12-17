@@ -42,6 +42,14 @@ export const captureUrls = (apiPublicUrl: string) => {
 export const whatsappChatUrl = (c: Pick<CaptureConfig, 'whatsappNumber' | 'greeting'>) =>
   c.whatsappNumber ? `https://wa.me/${c.whatsappNumber.slice(1)}?text=${encodeURIComponent(c.greeting)}` : null;
 
+/** The link in our emails. The code lets the chat open on the same lead instead of as a stranger. */
+export const whatsappEmailUrl = (c: Pick<CaptureConfig, 'whatsappNumber'>, companyName: string, conversationId: string) =>
+  whatsappChatUrl({ whatsappNumber: c.whatsappNumber, greeting: `Hi ${companyName}, I got your email and want to know more. (Ref: ${emailRef(conversationId)})` });
+
+export const emailRef = (conversationId: string) => conversationId.slice(-10).toUpperCase();
+/** The end of the email conversation's id, or null when the message carries no code. */
+export const refFromText = (text: string) => /\(Ref:\s*([A-Z0-9]{10})\)/i.exec(text)?.[1]?.toLowerCase() ?? null;
+
 /** The script a website includes to show a floating chat button. No cookies, no tracking, nothing read from the page. */
 export function widgetScript(chatUrl: string, whatsapp: boolean) {
   const label = whatsapp ? 'Chat on WhatsApp' : 'Contact us';

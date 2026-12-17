@@ -6,6 +6,8 @@ export interface FooterInput {
   companyLegalName: string;
   companyAddress: string;
   unsubscribeUrl: string;
+  /** Click-to-chat link; left out when no WhatsApp number is set */
+  whatsappUrl?: string | null;
   /** Human-written messages do not carry the AI disclosure. */
   aiWritten: boolean;
 }
@@ -24,13 +26,14 @@ export function composeEmail(body: string, f: FooterInput): { text: string; html
     `${f.companyLegalName}, ${f.companyAddress}`,
     `Don't want these emails? Unsubscribe: ${f.unsubscribeUrl}`,
   ];
-  const text = `${body.trim()}\n\n--\n${footerLines.join('\n')}`;
+  const chat = f.whatsappUrl ? `\n\nPrefer WhatsApp? Chat with us here: ${f.whatsappUrl}` : '';
+  const text = `${body.trim()}${chat}\n\n--\n${footerLines.join('\n')}`;
   const paragraphs = body
     .trim()
     .split(/\n{2,}/)
     .map((p) => `<p dir="auto" style="margin:0 0 12px">${esc(p).replace(/\n/g, '<br>')}</p>`)
     .join('');
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">${paragraphs}
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">${paragraphs}${f.whatsappUrl ? `<p style="margin:0 0 12px">Prefer WhatsApp? <a href="${esc(f.whatsappUrl)}" style="color:#128c4b;font-weight:bold">Chat with us on WhatsApp</a></p>` : ''}
 <p style="margin:16px 0 0">${esc(f.senderName)}</p>
 <p style="margin:16px 0 0;font-size:12px;color:#777">${f.aiWritten ? `${esc(f.aiDisclosure)}<br>` : ''}${esc(f.companyLegalName)}, ${esc(f.companyAddress)}<br>
 <a href="${esc(f.unsubscribeUrl)}" style="color:#777">Unsubscribe</a></p></div>`;

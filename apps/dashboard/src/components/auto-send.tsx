@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useDesk } from '@/lib/nav';
 import { useCan } from '@/lib/session';
 
-interface AutoSend { on: boolean; gmailConnected: boolean; waiting: number; sentToday: number; maxEmailsPerDay: number }
+export interface AutoSend { on: boolean; gmailConnected: boolean; waiting: number; sentToday: number; maxEmailsPerDay: number }
 
 /** One switch per panel: new first emails to qualified leads go out without a person approving each one. */
 export function AutoSendCard() {

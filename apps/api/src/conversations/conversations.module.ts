@@ -17,6 +17,8 @@ const inboxQuery = z.object({
   mode: z.enum(['AI', 'HUMAN', 'PAUSED']).optional(),
   status: z.enum(['OPEN', 'WAITING_PROSPECT', 'CLOSED']).optional(),
   mine: z.enum(['true', 'false']).optional(),
+  /** Only conversations with a draft a person must decide on */
+  toApprove: z.enum(['true', 'false']).optional(),
   leadId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
   cursor: z.string().optional(),
@@ -78,6 +80,7 @@ export class ConversationsService {
         ...(q.status ? { status: q.status } : {}),
         ...(q.leadId ? { leadId: q.leadId } : {}),
         ...(q.mine === 'true' ? { humanOwnerId: user.id } : {}),
+        ...(q.toApprove === 'true' ? { messages: { some: { status: 'PENDING_APPROVAL' as const } } } : {}),
       },
       orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
       take: q.limit + 1,
@@ -102,19 +105,20 @@ export class ConversationsService {
     const conv = await this.prisma.db.conversation.findUniqueOrThrow({
       where: { id },
       include: {
-        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, company: { select: { name: true, website: true, country: true, phone: true, contacts: { where: { OR: [{ phoneE164: { not: null } }, { phone: { not: null } }] }, orderBy: { createdAt: 'asc' }, take: 10, select: { fullName: true, phone: true, phoneE164: true } } } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
+        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, matches: { where: { isPrimary: true }, take: 1, select: { rationale: true, offering: { select: { name: true } } } }, company: { select: { name: true, website: true, country: true, city: true, industry: true, phone: true, audits: { where: { status: 'SUCCEEDED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { findings: { orderBy: { severity: 'desc' }, take: 3, select: { id: true, title: true } } } }, contacts: { where: { OR: [{ phoneE164: { not: null } }, { phone: { not: null } }] }, orderBy: { createdAt: 'asc' }, take: 10, select: { fullName: true, phone: true, phoneE164: true } } } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
         contact: true,
         humanOwner: { select: { id: true, name: true } },
         messages: { orderBy: { createdAt: 'asc' }, take: 200, include: { approvals: { select: { id: true, type: true, status: true, reason: true } } } },
         followUps: { orderBy: { scheduledFor: 'asc' } },
       },
     });
-    const { contacts, phone, ...company } = conv.lead.company;
+    const { contacts, phone, audits, ...company } = conv.lead.company;
+    const { matches, ...lead } = conv.lead;
     const phones = phoneList([{ name: null, phone }, ...contacts.map((c) => ({ name: c.fullName, phone: c.phoneE164 ?? c.phone }))]);
     const stopped = phones.length ? await this.prisma.db.suppression.findMany({ where: { kind: 'PHONE', value: { in: phones.map((p) => p.number) } }, select: { value: true } }) : [];
     return {
       ...conv,
-      lead: { ...conv.lead, company },
+      lead: { ...lead, company, offer: matches[0] ? { name: matches[0].offering.name, why: matches[0].rationale } : null, websiteProblems: audits[0]?.findings ?? [] },
       phones: phones.map((p) => ({ ...p, doNotContact: stopped.some((s) => s.value === p.number) })),
       desks: [deskFor(conv.lead.company.country)],
     };

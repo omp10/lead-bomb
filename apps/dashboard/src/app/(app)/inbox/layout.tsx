@@ -32,10 +32,11 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState('');
   const [status, setStatus] = useState('');
   const [mine, setMine] = useState(false);
+  const [toApprove, setToApprove] = useState(false);
 
   const q = useInfiniteQuery({
-    queryKey: ['conversations', { channel, mode, status, mine }],
-    queryFn: ({ pageParam }) => api.get<{ items: ConversationRow[]; nextCursor: string | null }>(`conversations${qs({ channel, mode, status, mine: mine ? 'true' : undefined, cursor: pageParam })}`),
+    queryKey: ['conversations', { channel, mode, status, mine, toApprove }],
+    queryFn: ({ pageParam }) => api.get<{ items: ConversationRow[]; nextCursor: string | null }>(`conversations${qs({ channel, mode, status, mine: mine ? 'true' : undefined, toApprove: toApprove ? 'true' : undefined, cursor: pageParam })}`),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -51,9 +52,14 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
             <Select aria-label="Handled by" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: '', label: 'AI + people' }, { value: 'AI', label: 'AI' }, { value: 'HUMAN', label: 'Person' }, { value: 'PAUSED', label: 'Paused' }]} className="h-8 text-xs" />
             <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Any status' }, { value: 'OPEN', label: 'Open' }, { value: 'WAITING_PROSPECT', label: 'Waiting' }, { value: 'CLOSED', label: 'Closed' }]} className="col-span-2 h-8 text-xs" />
           </div>
-          <label className="flex items-center gap-2 text-xs text-fg-muted">
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
-          </label>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={toApprove} onChange={(e) => setToApprove(e.target.checked)} /> To approve
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
+            </label>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto">
           {q.isLoading ? (
@@ -75,7 +81,7 @@ export default function InboxLayout({ children }: { children: ReactNode }) {
                       <div className="flex items-center gap-2">
                         {c.channel === 'WHATSAPP' ? <MessageCircle className="size-3.5 text-emerald-500" aria-label="WhatsApp" /> : c.channel === 'WEBCHAT' ? <Globe className="size-3.5 text-sky-500" aria-label="Website chat" /> : <Mail className="size-3.5 text-fg-muted" aria-label="Email" />}
                         <span className={clsx('flex-1 truncate text-sm', awaiting ? 'font-semibold' : 'font-medium')}>{c.lead.company.name}</span>
-                        <span className="text-[11px] text-fg-subtle">{ago(c.lastMessageAt)}</span>
+                        <span className="text-[11px] text-fg-subtle">{ago(c.lastMessageAt ?? c.lastMessage?.createdAt)}</span>
                       </div>
                       <div className="mt-0.5 truncate text-xs text-fg-muted">
                         {c.lastMessage ? `${c.lastMessage.direction === 'INBOUND' ? '' : c.lastMessage.authorType === 'HUMAN' ? 'You: ' : 'AI: '}${c.lastMessage.body.replace(/\s+/g, ' ').slice(0, 120)}` : c.subject}

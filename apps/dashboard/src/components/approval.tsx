@@ -1,9 +1,11 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import { useDesk } from '@/lib/nav';
+import type { AutoSend } from './auto-send';
 import { Badge, Button, Field, Input, Notice, Textarea, useToast } from './ui';
 
 export interface ApprovalLike {
@@ -32,6 +34,11 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const showSubject = approval.type === 'FIRST_OUTREACH' && approval.message?.conversation?.channel !== 'WHATSAPP';
+  // Approving an email that cannot leave yet would only make it fail.
+  const isEmail = !isMeeting && approval.message?.conversation?.channel === 'EMAIL';
+  const desk = useDesk();
+  const sending = useQuery({ queryKey: ['auto-send', desk], queryFn: () => api.get<AutoSend>('settings/auto-send'), enabled: isEmail });
+  const noGmail = isEmail && sending.data?.gmailConnected === false;
   const hasMock = !isMeeting && (MOCK.test(body) || (showSubject && MOCK.test(subject)));
 
   const done = (msg: string) => {
@@ -87,11 +94,12 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
             </Field>
           )}
           <Field label="Message" hint={body !== original ? 'Edited: your version will be sent.' : 'Edit before approving if needed.'}>
-            <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(16, Math.max(6, body.split('\n').length + 1))} maxLength={5000} />
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} className="field-sizing-content max-h-[60vh]" maxLength={5000} />
           </Field>
           {hasMock && <Notice>This draft was written by the mock AI. Rewrite it and remove the [MOCK] label before it can be approved.</Notice>}
         </>
       )}
+      {noGmail && <Notice>Gmail is not connected, so this email cannot be sent yet. Connect it in Setup, Integrations.</Notice>}
       <Field label={rejecting ? 'Reason for rejecting (required)' : 'Note (optional)'}>
         <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={rejecting ? 'e.g. Wrong product for this lead' : ''} />
       </Field>
@@ -108,7 +116,7 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
             <Button size="sm" icon={<X className="size-3.5" />} onClick={() => setRejecting(true)} disabled={busy !== null}>
               Reject…
             </Button>
-            <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} loading={busy === 'approve'} disabled={hasMock || (!isMeeting && !body.trim())} onClick={approve}>
+            <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} loading={busy === 'approve'} disabled={hasMock || noGmail || (!isMeeting && !body.trim())} onClick={approve}>
               {isMeeting ? 'Approve booking' : body !== original ? 'Approve edited version' : 'Approve and send'}
             </Button>
           </>

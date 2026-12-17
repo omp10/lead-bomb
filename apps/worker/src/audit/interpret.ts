@@ -104,7 +104,8 @@ export async function interpretAudit(ai: AiService, findings: MeasuredFinding[],
     .join('\n\n');
 
   const res = await ai.structured({
-    route: 'standard',
+    // The facts are measured by code; the small model only words them. This runs for every lead and was most of the AI bill.
+    route: 'background',
     operation: 'audit.interpret',
     instructions: INSTRUCTIONS,
     input,

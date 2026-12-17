@@ -70,12 +70,12 @@ export function isNonCompanyDomain(domain: string | null, extra: string[] = []):
 /** Pulls business email addresses and phone numbers out of page text. Images/assets are excluded. */
 /** Website templates ship with these; nobody reads them. */
 const PLACEHOLDER_EMAIL = /@(?:yoursite|sitename|yourdomain|yourwebsite|example|domain|mysite|company|email)\.[a-z.]+$/i;
-/** "name@site.comPhone": the next word on the page stuck to the address. Real endings such as .company stay. */
+/** A phone number stuck to the front ("281.846.6661otto@") is cut as well. "name@site.comPhone": the next word on the page stuck to the address. Real endings such as .company stay. */
 const GLUED_ENDING = /\.(com|org|net|in)(?!(?:munity|pany|puter|pare|sec|mbank|anic|work|k|c|g|fo|stitute|surance|sure|ternational|vestments|dustries|t|dia)$)[a-z]{3,}$/i;
 
 /** Repairs an address read from page text; null when it is a placeholder. */
 export function cleanEmail(raw: string): string | null {
-  const email = raw.replace(/^(?:%20|%[0-9a-f]{2})+/i, '').replace(/^\.+/, '').replace(GLUED_ENDING, '.$1');
+  const email = raw.replace(/^(?:%20|%[0-9a-f]{2})+/i, '').replace(/^\.+/, '').replace(/^(?=(?:\D*\d){7})[\d.()-]{7,}(?=[a-z])/i, '').replace(GLUED_ENDING, '.$1');
   return PLACEHOLDER_EMAIL.test(email) ? null : email;
 }
 

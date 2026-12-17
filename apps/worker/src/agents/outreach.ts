@@ -5,7 +5,7 @@ import { checkGuardrails, companyHosts, emailRank, type GuardrailViolation, isIn
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { ChannelProvider } from '../messaging/channels';
+import { ChannelNotConnectedError, type ChannelProvider } from '../messaging/channels';
 import type { MessageMeta } from '../messaging/send';
 
 export const emailDraftSchema = z.object({
@@ -179,16 +179,22 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
   );
 
   const policy = await deps.ai.settings.get('outreach.policy');
-  const channel = await deps.channels.email();
+  // No mailbox yet: the draft waits for a person instead of being thrown away.
+  const channel = await deps.channels.email().catch((err: unknown) => {
+    if (err instanceof ChannelNotConnectedError) return null;
+    throw err;
+  });
   const needsApproval =
+    !channel ||
     policy.requireApprovalForFirstOutreach ||
     (lead0.campaign?.requireApprovalFirstOutreach ?? true) ||
     violations.length > 0 ||
     (isMock && !channel.isMock);
   const reasons = [
+    !channel ? 'Email is not connected yet: connect Gmail before approving' : null,
     policy.requireApprovalForFirstOutreach || lead0.campaign?.requireApprovalFirstOutreach ? 'First outreach requires approval' : null,
     violations.length ? `Guardrails: ${violations.map((v) => v.detail).join('; ')}` : null,
-    isMock && !channel.isMock ? 'Written by the mock AI' : null,
+    isMock && !channel?.isMock ? 'Written by the mock AI' : null,
   ].filter(Boolean) as string[];
 
   const meta: MessageMeta = { kind: 'first_outreach', aiMock: isMock, guardrails: violations, personalisation: draft.personalisation };

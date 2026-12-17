@@ -230,10 +230,13 @@ export async function qualifyLead(deps: QualifyDeps, leadId: string, agentRunId:
   if (dropped.length) deps.log.warn({ leadId, dimensions: dropped }, 'qualification cited unknown evidence refs (dropped)');
 
   const bySlug = new Map(candidates.map((c) => [c.slug, c]));
+  // Almost every small business also "needs a website". When the agent's own product fits, that is what it offers.
+  const main = lead.campaign?.agent?.offeringSlugs[0];
+  const lead1st = (m: { offering: { slug: string }; fitScore: number }) => (m.offering.slug === main && m.fitScore >= FIT_LEVEL_SCORE.medium ? 100 : 0);
   const matches = out.offerings
     .filter((m) => bySlug.has(m.slug))
     .map((m) => ({ offering: bySlug.get(m.slug)!, fitScore: FIT_LEVEL_SCORE[m.fit], confidence: m.confidence, rationale: m.rationale }))
-    .sort((a, b) => b.fitScore - a.fitScore || b.offering.prior.score - a.offering.prior.score);
+    .sort((a, b) => b.fitScore + lead1st(b) - a.fitScore - lead1st(a) || b.offering.prior.score - a.offering.prior.score);
   const primary = matches.find((m) => m.fitScore > 0) ?? null;
 
   const result = await prisma.$transaction(async (tx) => {

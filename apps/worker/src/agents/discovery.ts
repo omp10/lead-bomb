@@ -35,6 +35,8 @@ const QUERY_INSTRUCTIONS = `You plan web searches that find businesses likely to
 Prefer buying-intent searches over generic lists: launches, expansions, hiring for the work {{company}} does, looking for a supplier or partner, complaints about what they use today, businesses relying on middlemen or aggregators.
 Use "places" queries for local business types in a city (e.g. "restaurant chains in Indore"), "news" for announcements, "web" for everything else.
 Never search for businesses that sell what {{company}} sells (its competitors), and avoid wordings that mostly return them, such as "app developer in Indore".
+A "places" query is only a type of business and a city, the way people type it into Google Maps ("steel manufacturer Surat"): no words about software, apps, hiring or needs.
+Never look for startups, software or IT companies.
 Each query must be different from the recent ones listed. Keep queries short and natural.`;
 
 const CLASSIFY_INSTRUCTIONS = `You screen search results for the sales team of {{company}}, {{about}}.

@@ -7,6 +7,7 @@ import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.d
 import { viaDesk, viaDeskOrNone } from '../common/desk';
 import { AuditLogService } from '../common/audit-log.service';
 import { ZodPipe } from '../common/zod';
+import { phoneList } from '../common/phones';
 import { ENV } from '../config/env.module';
 import { QueueService } from '../infra/ai.module';
 import { PrismaService } from '../infra/prisma.service';
@@ -101,14 +102,22 @@ export class ConversationsService {
     const conv = await this.prisma.db.conversation.findUniqueOrThrow({
       where: { id },
       include: {
-        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, company: { select: { name: true, website: true, country: true } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
+        lead: { select: { id: true, stage: true, temperature: true, aiPaused: true, company: { select: { name: true, website: true, country: true, phone: true, contacts: { where: { OR: [{ phoneE164: { not: null } }, { phone: { not: null } }] }, orderBy: { createdAt: 'asc' }, take: 10, select: { fullName: true, phone: true, phoneE164: true } } } }, facts: { where: { supersededById: null }, orderBy: { createdAt: 'desc' }, take: 20 } } },
         contact: true,
         humanOwner: { select: { id: true, name: true } },
         messages: { orderBy: { createdAt: 'asc' }, take: 200, include: { approvals: { select: { id: true, type: true, status: true, reason: true } } } },
         followUps: { orderBy: { scheduledFor: 'asc' } },
       },
     });
-    return { ...conv, desks: [deskFor(conv.lead.company.country)] };
+    const { contacts, phone, ...company } = conv.lead.company;
+    const phones = phoneList([{ name: null, phone }, ...contacts.map((c) => ({ name: c.fullName, phone: c.phoneE164 ?? c.phone }))]);
+    const stopped = phones.length ? await this.prisma.db.suppression.findMany({ where: { kind: 'PHONE', value: { in: phones.map((p) => p.number) } }, select: { value: true } }) : [];
+    return {
+      ...conv,
+      lead: { ...conv.lead, company },
+      phones: phones.map((p) => ({ ...p, doNotContact: stopped.some((s) => s.value === p.number) })),
+      desks: [deskFor(conv.lead.company.country)],
+    };
   }
 
   /** A person takes the thread: the AI stops replying until it is released. */

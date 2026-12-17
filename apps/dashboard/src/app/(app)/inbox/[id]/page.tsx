@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { ArrowLeft, Bot, CalendarPlus, Hand, Pause, Play, Send, User } from 'lucide-react';
+import { ArrowLeft, Bot, CalendarPlus, Hand, Pause, Phone, Play, Send, User } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApprovalEditor } from '@/components/approval';
@@ -45,6 +45,7 @@ interface Msg {
 interface Conversation {
   /** The sides of the panel this belongs to. */
   desks: Desk[];
+  phones: { name: string | null; number: string; label: string; doNotContact: boolean }[];
   id: string;
   channel: 'EMAIL' | 'WHATSAPP' | 'WEBCHAT';
   status: string;
@@ -229,6 +230,16 @@ export default function ConversationPage() {
           <Link href={`/leads/${c.lead.id}`} className="block truncate text-sm font-semibold hover:underline">{c.lead.company.name}</Link>
           <div className="truncate text-xs text-fg-muted">
             {c.contact?.fullName ? `${c.contact.fullName} · ` : ''}{c.channel === 'WEBCHAT' ? ['Website chat', c.contact?.phoneE164, c.contact?.email].filter(Boolean).join(' · ') : c.channel === 'WHATSAPP' ? c.contact?.phoneE164 : c.contact?.email}{c.subject ? ` · ${c.subject}` : ''}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {c.phones.map((p) =>
+              p.doNotContact ? (
+                <span key={p.number} className="inline-flex items-center gap-1 text-fg-muted"><Phone className="size-3" /><span className="line-through">{p.label}</span> asked us to stop</span>
+              ) : (
+                <a key={p.number} href={`tel:${p.number}`} className="inline-flex items-center gap-1 font-medium text-accent hover:underline"><Phone className="size-3" />{p.label}{p.name ? ` (${p.name})` : ''}</a>
+              ),
+            )}
+            {!c.phones.length && <span className="text-fg-muted">No phone number found</span>}
           </div>
         </div>
         <Badge tone={statusTone(c.mode)}>{c.mode === 'AI' ? 'AI replying' : c.mode === 'HUMAN' ? `Person${c.humanOwner ? `: ${c.humanOwner.name}` : ''}` : 'Paused'}</Badge>

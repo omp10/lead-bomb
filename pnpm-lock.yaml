@@ -229,7 +229,7 @@ importers:
         version: 1.2.0
       openai:
         specifier: ^7.74.0
-        version: 7.74.0(undici@7.30.5)(zod@4.6.7)
+        version: 7.74.0(undici@8.14.1)(zod@4.6.7)
       zod:
         specifier: ^4.1.12
         version: 4.6.7
@@ -306,8 +306,8 @@ importers:
         specifier: ^7.6.7
         version: 7.6.7
       undici:
-        specifier: ^7.30.5
-        version: 7.30.5
+        specifier: ^8.14.1
+        version: 8.14.1
       zod:
         specifier: ^4.1.12
         version: 4.6.7
@@ -3288,6 +3288,10 @@ packages:
     resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
+    engines: {node: '>=22.19.0'}
+
   unicode-emoji-modifier-base@1.0.0:
     resolution: {integrity: sha512-yLSH4py7oFH3oG/9K+XWrz1pSi3dfUrWEnInbxMfArOfc1+33BlGPQtLsOYwvdMy11AwUBetYuaRxSPqgkq+8g==}
     engines: {node: '>=4'}
@@ -5537,9 +5541,9 @@ snapshots:
     dependencies:
       mimic-function: 5.0.1
 
-  openai@7.74.0(undici@7.30.5)(zod@4.6.7):
+  openai@7.74.0(undici@8.14.1)(zod@4.6.7):
     optionalDependencies:
-      undici: 7.30.5
+      undici: 8.14.1
       zod: 4.6.7
 
   ora@9.4.1:
@@ -6114,6 +6118,8 @@ snapshots:
   undici-types@6.21.0: {}
 
   undici@7.30.5: {}
+
+  undici@8.14.1: {}
 
   unicode-emoji-modifier-base@1.0.0: {}
 

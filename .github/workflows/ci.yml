@@ -61,7 +61,7 @@ jobs:
             -v "$PWD/certs:/etc/letsencrypt:ro" \
             nginx:1.27-alpine nginx -t
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build images
         run: |
           for target in api worker dashboard tools; do

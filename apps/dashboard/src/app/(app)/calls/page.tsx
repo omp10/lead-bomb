@@ -3,12 +3,13 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, Phone, PhoneMissed, PhoneOff, Repeat, ThumbsDown } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Textarea, useToast } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, Dialog, Empty, ErrorBox, Field, Input, Notice, PageHeader, Select, Spinner, Textarea, useToast } from '@/components/ui';
 import { api, errorMessage, qs } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { label, stageTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { LeadsTabs } from '@/components/leads-tabs';
+import { AgreedTogether, type AgreedLead, MAX_TOGETHER } from '@/components/whatsapp/agreed-together';
 import { Link, useDesk } from '@/lib/nav';
 
 type Outcome = 'whatsapp_yes' | 'call_back' | 'no_answer' | 'not_interested' | 'wrong_number';
@@ -31,7 +32,7 @@ const OUTCOME_LABEL: Record<Outcome, string> = {
   wrong_number: 'Wrong number',
 };
 
-function WhatsAppDialog({ lead, onClose }: { lead: CallLead | null; onClose: () => void }) {
+function WhatsAppDialog({ lead, onClose, onSaved }: { lead: CallLead | null; onClose: () => void; onSaved: (lead: CallLead) => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [phone, setPhone] = useState('');
@@ -52,6 +53,7 @@ function WhatsAppDialog({ lead, onClose }: { lead: CallLead | null; onClose: () 
       const r = await api.post<{ whatsappStarted: boolean; note?: string; reason?: string }>(`calls/${lead.id}/outcome`, { outcome: 'whatsapp_yes', phone: phone.trim(), contactName: name.trim() || undefined, note: note.trim() || undefined });
       toast(r.whatsappStarted ? (r.note ?? 'WhatsApp started') : (r.reason ?? 'Consent saved'), r.whatsappStarted ? 'ok' : 'error');
       qc.invalidateQueries({ queryKey: ['calls'] });
+      onSaved(lead);
       onClose();
     } catch (e) {
       toast(errorMessage(e), 'error');
@@ -92,6 +94,8 @@ export default function CallListPage() {
   const [page, setPage] = useState(1);
   const [waLead, setWaLead] = useState<CallLead | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Ticks stay while moving between pages.
+  const [ticked, setTicked] = useState<AgreedLead[]>([]);
   const q = useQuery({
     queryKey: ['calls', country, page],
     queryFn: () => api.get<{ total: number; pageSize: number; items: CallLead[] }>(`calls${qs({ country: country || undefined, page: page > 1 ? page : undefined })}`),
@@ -100,11 +104,24 @@ export default function CallListPage() {
   const pages = q.data ? Math.max(1, Math.ceil(q.data.total / q.data.pageSize)) : 1;
   const canWrite = can('leads:write');
 
+  const tick = (lead: CallLead, on: boolean) => setTicked((t) => [...t.filter((x) => x.id !== lead.id), ...(on && lead.company.phoneE164 ? [{ id: lead.id, name: lead.company.name, phone: lead.company.phoneE164 }] : [])]);
+
+  const tickable = (q.data?.items ?? []).filter((l) => l.company.phoneE164);
+  const isTicked = (id: string) => ticked.some((t) => t.id === id);
+  const allTicked = tickable.length > 0 && tickable.every((l) => isTicked(l.id));
+  /** Everyone on this page, up to the most that can be started in one go. */
+  const tickPage = (on: boolean) =>
+    setTicked((t) => {
+      const others = t.filter((x) => !tickable.some((l) => l.id === x.id));
+      return on ? [...t, ...tickable.filter((l) => !t.some((x) => x.id === l.id)).map((l) => ({ id: l.id, name: l.company.name, phone: l.company.phoneE164! }))].slice(0, MAX_TOGETHER) : others;
+    });
+
   const record = async (lead: CallLead, outcome: Outcome) => {
     setBusy(`${lead.id}:${outcome}`);
     try {
       await api.post(`calls/${lead.id}/outcome`, { outcome });
       toast(`${lead.company.name}: ${OUTCOME_LABEL[outcome].toLowerCase()}`);
+      tick(lead, false);
       qc.invalidateQueries({ queryKey: ['calls'] });
     } catch (e) {
       toast(errorMessage(e), 'error');
@@ -137,7 +154,12 @@ export default function CallListPage() {
         <Card><Empty title="Nobody to call right now" icon={<Phone className="size-8" />}>Phone-only leads appear here after research finds no email address.</Empty></Card>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-fg-muted">{q.data.total} to call. Not yet called first, then call-backs, then those who did not answer.</p>
+          <p className="text-sm text-fg-muted">{q.data.total} to call. Not yet called first, then call-backs, then those who did not answer.{canWrite && ' Tick everyone who agreed to WhatsApp, on any page, then start them all with one button.'}</p>
+          {canWrite && tickable.length > 0 && (
+            <Card>
+              <Checkbox label={<b>Tick everyone on this page ({tickable.length})</b>} checked={allTicked} disabled={!allTicked && ticked.length >= MAX_TOGETHER} onChange={tickPage} />
+            </Card>
+          )}
           {q.data.items.map((l) => {
             const local = l.market ? new Intl.DateTimeFormat('en-GB', { timeZone: l.market.timezone, hour: '2-digit', minute: '2-digit', weekday: 'short' }).format(new Date()) : null;
             return (
@@ -145,6 +167,9 @@ export default function CallListPage() {
                 <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      {canWrite && l.company.phoneE164 && (
+                        <Checkbox label={<span className="text-xs text-fg-muted">Agreed</span>} checked={isTicked(l.id)} disabled={ticked.length >= MAX_TOGETHER && !isTicked(l.id)} onChange={(on) => tick(l, on)} />
+                      )}
                       {l.market && <span title={l.market.name}>{l.market.flag}</span>}
                       <Link href={`/leads/${l.id}`} className="font-medium hover:underline">{l.company.name}</Link>
                       <Badge tone={stageTone(l.stage)}>{label(l.stage)}</Badge>
@@ -163,7 +188,7 @@ export default function CallListPage() {
                     )}
                     {l.calls.last?.note && <p className="text-xs text-fg-muted">Last call{l.calls.last.by ? ` (${l.calls.last.by})` : ''}: {l.calls.last.note}</p>}
                   </div>
-                  <div className="flex shrink-0 flex-col gap-2 md:items-end">
+                  <div className="flex shrink-0 flex-col gap-2 md:max-w-88 md:items-end">
                     {l.company.phone && (
                       <a href={`tel:${l.company.phoneE164 ?? l.company.phone}`} className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg hover:opacity-90">
                         <Phone className="size-4" /> {l.company.phone}
@@ -192,7 +217,8 @@ export default function CallListPage() {
           )}
         </div>
       )}
-      <WhatsAppDialog lead={waLead} onClose={() => setWaLead(null)} />
+      <AgreedTogether leads={ticked} onClear={() => setTicked([])} onDone={(ids) => setTicked((t) => t.filter((x) => !ids.includes(x.id)))} />
+      <WhatsAppDialog lead={waLead} onClose={() => setWaLead(null)} onSaved={(l) => tick(l, false)} />
     </>
   );
 }

@@ -64,7 +64,7 @@ async function main() {
       aiMode: ai.isMock ? 'mock (no real AI, no cost)' : 'live',
       discovery: providers.length ? providers.map((p) => `${p.id}${p.isMock ? ' [MOCK]' : ''}`) : 'none configured',
       browser: env.BROWSER_CHANNEL ?? 'bundled chromium',
-      email: gmail ? `gmail (${gmail.address})` : env.CHANNELS_MOCK || env.NODE_ENV !== 'production' ? 'MOCK outbox (nothing is delivered)' : 'not connected',
+      email: channels.mailbox() ? `mailbox (${env.MAILBOX_ADDRESS})` : gmail ? `gmail (${gmail.address})` : env.CHANNELS_MOCK || env.NODE_ENV !== 'production' ? 'MOCK outbox (nothing is delivered)' : 'not connected',
       whatsapp: await channels
         .whatsapp()
         .then(async (w) => (w.isMock ? 'MOCK (nothing is delivered)' : await channels.whatsappProvider()))
@@ -125,8 +125,10 @@ async function main() {
   await systemQueue.upsertJobScheduler('campaign-tick', { every: 15 * 60_000 }, { name: 'campaign-tick', data: {}, opts: { priority: JOB_PRIORITY.MAINTENANCE } });
 
   await followUpQueue.upsertJobScheduler('follow-up-tick', { every: 5 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });
+  await followUpQueue.upsertJobScheduler('whatsapp-tick', { every: 60_000 }, { name: 'whatsapp-tick', data: {}, opts: { priority: JOB_PRIORITY.FOLLOW_UP } });
   await meetingQueue.upsertJobScheduler('meetings-tick', { every: 15 * 60_000 }, { name: 'tick', data: {}, opts: { priority: JOB_PRIORITY.MEETING } });
   await conversationQueue.upsertJobScheduler('indiamart-pull', { every: 5 * 60_000 }, { name: 'indiamart-pull', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
+  await conversationQueue.upsertJobScheduler('mailbox-poll', { every: 60_000 }, { name: 'mailbox-poll', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION, attempts: 1 } });
   await conversationQueue.upsertJobScheduler('gmail-poll', { every: 2 * 60_000 }, { name: 'gmail-poll', data: {}, opts: { priority: JOB_PRIORITY.CONVERSATION } });
 
   log.info({ queues: Object.keys(processors) }, 'worker started');

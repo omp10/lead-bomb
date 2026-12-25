@@ -3,11 +3,13 @@ import { type AiService, BudgetExceededError } from '@appzeto/ai';
 import type { PrismaClient } from '@appzeto/database';
 import { JOB_PRIORITY, type WorkerEnv } from '@appzeto/shared';
 import type { Logger } from 'pino';
-import { ingestInbound, pollGmail, replyToConversation } from '../agents/conversation';
+import { ingestInbound, pollGmail, pollMailbox, replyToConversation } from '../agents/conversation';
 import { processEnquiry, pullIndiaMart } from '../enquiries/enquiries';
 import { draftFirstOutreach, draftFollowUp } from '../agents/outreach';
 import { ChannelNotConnectedError, type ChannelProvider } from '../messaging/channels';
 import { sendMessage } from '../messaging/send';
+import { refreshPendingTemplates } from '../messaging/website-check';
+import { draftWhatsAppFollowUp, whatsappTick } from '../messaging/whatsapp';
 import { bookMeeting, cancelMeetingEvent, meetingsTick, proposeMeeting, sendReminder, writeBriefing } from '../meetings/meetings';
 import type { AgentControl } from '../runtime/agent-control';
 import { runAgentJob } from '../runtime/agent-job';
@@ -40,6 +42,7 @@ export function createConversationProcessor(deps: MessagingDeps): Processor {
       return ingestInbound(deps, job.data.webhookEventId);
     }
     if (job.name === 'gmail-poll') return pollGmail(deps);
+    if (job.name === 'mailbox-poll') return pollMailbox(deps);
     // Enquiries are deterministic apart from parsing free text; a buyer waiting on a call should not wait on a pause.
     if (job.name === 'enquiry') return processEnquiry(deps, job.data.enquiryId);
     if (job.name === 'indiamart-pull') return pullIndiaMart(deps);
@@ -96,15 +99,19 @@ export function createFollowUpProcessor(deps: MessagingDeps): Processor {
       for (const f of due) await deps.followUpQueue.add('draft', { followUpId: f.id }, { jobId: `fu-${f.id}`, priority: JOB_PRIORITY.FOLLOW_UP });
       return { due: due.length };
     }
+    if (job.name === 'whatsapp-tick') {
+      await refreshPendingTemplates(deps.prisma, deps.env).catch((err: Error) => deps.log.warn({ err: err.message }, 'WhatsApp templates could not be checked'));
+      return whatsappTick(deps);
+    }
     if (job.name === 'draft') {
-      const fu = await deps.prisma.followUp.findUnique({ where: { id: job.data.followUpId }, select: { leadId: true, sequenceStep: true, lead: { select: { campaignId: true, company: { select: { name: true } } } } } });
+      const fu = await deps.prisma.followUp.findUnique({ where: { id: job.data.followUpId }, select: { leadId: true, channel: true, sequenceStep: true, lead: { select: { campaignId: true, company: { select: { name: true } } } } } });
       if (!fu) return { skipped: 'follow-up deleted' };
       return runAgentJob(
         deps,
         job,
         token,
         { agent: 'FOLLOW_UP', task: `Follow-up ${fu.sequenceStep} to ${fu.lead.company.name}`, leadId: fu.leadId, campaignId: fu.lead.campaignId ?? undefined, input: job.data },
-        (ctx) => draftFollowUp(deps, job.data.followUpId, ctx.agentRunId),
+        (ctx): Promise<unknown> => (fu.channel === 'WHATSAPP' ? draftWhatsAppFollowUp(deps, job.data.followUpId, ctx.agentRunId) : draftFollowUp(deps, job.data.followUpId, ctx.agentRunId)),
       ).catch(unrecoverable);
     }
     throw new UnrecoverableError(`Unknown job ${job.name}`);

@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   ForbiddenException,
@@ -20,9 +21,9 @@ import {
 } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { suppressContact, type Prisma } from '@appzeto/database';
-import { CALENDAR_SCOPES, exchangeGoogleCode, googleAuthUrl, parseWhatsAppWebhook, verifyMetaSignature } from '@appzeto/integrations';
-import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, parseSetting, PERMISSIONS, QUEUES, SETTINGS, safeEqual, verifyUnsubscribeToken } from '@appzeto/shared';
+import { applyWhatsAppStatus, suppressContact, type Prisma } from '@appzeto/database';
+import { CALENDAR_SCOPES, exchangeGoogleCode, googleAuthUrl, parseWatiWebhook, parseWhatsAppWebhook, verifyMetaSignature, type WhatsAppEvent } from '@appzeto/integrations';
+import { type ApiEnv, encryptSecret, JOB_PRIORITY, type NormalizedInbound, parseSetting, PERMISSIONS, PROVIDER_CHATS, PROVIDER_NAME, QUEUES, SETTINGS, safeEqual, type WhatsAppProvider, verifyUnsubscribeToken } from '@appzeto/shared';
 import { type AuthUser, CurrentUser, Public, RequirePermissions } from '../common/auth.decorators';
 import { AuditLogService } from '../common/audit-log.service';
 import { esc, page } from '../common/public-page';
@@ -32,7 +33,6 @@ import { PrismaService } from '../infra/prisma.service';
 import { RedisService } from '../infra/redis.service';
 
 const maskEmail = (e: string) => e.replace(/^(.)(.*)(@.*)$/, (_, a: string, b: string, c: string) => `${a}${'•'.repeat(Math.min(b.length, 6))}${c}`);
-const STATUS_RANK: Record<string, number> = { SENT: 1, DELIVERED: 2, READ: 3 };
 
 @Injectable()
 export class WebhooksService {
@@ -61,9 +61,21 @@ export class WebhooksService {
       this.log.warn('Rejected WhatsApp webhook with an invalid signature');
       throw new ForbiddenException('Invalid signature');
     }
+    return this.storeWhatsApp(parseWhatsAppWebhook(body), true);
+  }
+
+  /** WATI does not sign its calls: the long secret in the address is the proof. */
+  async receiveWati(secret: string, body: unknown) {
+    const expected = this.env.WATI_WEBHOOK_SECRET;
+    if (!expected || !safeEqual(secret, expected)) throw new NotFoundException();
+    return this.storeWhatsApp(parseWatiWebhook(body), false);
+  }
+
+  /** Same path for every provider: messages are stored once and queued, delivery updates applied. */
+  private async storeWhatsApp(events: WhatsAppEvent[], signatureValid: boolean) {
     let messages = 0;
     let statuses = 0;
-    for (const item of parseWhatsAppWebhook(body)) {
+    for (const item of events) {
       if (item.kind === 'message') {
         const payload: NormalizedInbound = {
           channel: 'WHATSAPP',
@@ -80,24 +92,20 @@ export class WebhooksService {
           isMock: false,
         };
         const ev = await this.prisma.db.webhookEvent
-          .create({ data: { provider: 'WHATSAPP', externalId: item.id, eventType: `message.${item.type}`, signatureValid: true, payload: payload as unknown as Prisma.InputJsonValue } })
-          .catch((err: { code?: string }) => (err.code === 'P2002' ? null : Promise.reject(err))); // replay → ignored
+          .create({ data: { provider: 'WHATSAPP', externalId: item.id, eventType: `message.${item.type}`, signatureValid, payload: payload as unknown as Prisma.InputJsonValue } })
+          .catch(async (err: { code?: string }) => {
+            if (err.code !== 'P2002') throw err;
+            // A replay is ignored, unless the first try was stored but never reached the queue.
+            return this.prisma.db.webhookEvent.findFirst({ where: { provider: 'WHATSAPP', externalId: item.id, status: 'RECEIVED' } });
+          });
         if (ev) {
           await this.queues.get(QUEUES.CONVERSATION_INBOUND).add('inbound', { webhookEventId: ev.id }, { jobId: `inbound-${ev.id}`, priority: JOB_PRIORITY.CONVERSATION });
           messages++;
         }
-      } else {
-        const next = item.status.toUpperCase();
-        const msg = await this.prisma.db.message.findFirst({ where: { externalId: item.id, direction: 'OUTBOUND' }, select: { id: true, status: true } });
-        if (!msg) continue;
-        if (next === 'FAILED') {
-          await this.prisma.db.message.update({ where: { id: msg.id }, data: { status: 'FAILED', error: (item.error ?? 'WhatsApp delivery failed').slice(0, 500) } });
-        } else if ((STATUS_RANK[next] ?? 0) > (STATUS_RANK[msg.status] ?? 0)) {
-          await this.prisma.db.message.update({
-            where: { id: msg.id },
-            data: { status: next as 'DELIVERED' | 'READ' | 'SENT', ...(next === 'DELIVERED' ? { deliveredAt: item.timestamp } : next === 'READ' ? { readAt: item.timestamp } : {}) },
-          });
-        }
+      } else if (item.kind === 'preference') {
+        // Their own "stop marketing" switch in WhatsApp. Switching it back on is not a new opt-in with us.
+        if (item.stop) await suppressContact(this.prisma.db, { phoneE164: item.fromE164 }, 'OPT_OUT_REPLY', 'switched off our marketing messages in WhatsApp');
+      } else if (await applyWhatsAppStatus(this.prisma.db, { ids: item.ids ?? [item.id], status: item.status, at: item.timestamp, error: item.error, errorCode: item.errorCode })) {
         statuses++;
       }
     }
@@ -178,27 +186,34 @@ export class WebhooksService {
     const creds = await this.prisma.db.integrationCredential.findMany({ select: { id: true, provider: true, label: true, status: true, publicInfo: true, scopes: true, updatedAt: true } });
     const e = this.env;
     const stored = await this.prisma.db.systemSetting.findUnique({ where: { key: 'channels.whatsapp' } });
-    let provider: 'meta' | 'aisensy' = SETTINGS['channels.whatsapp'].default.provider;
+    let provider: WhatsAppProvider = SETTINGS['channels.whatsapp'].default.provider;
     try {
       if (stored) provider = parseSetting('channels.whatsapp', stored.value).provider;
     } catch {
       // keep the default
     }
     const metaReady = Boolean(e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION);
-    const aisensyReady = Boolean(e.AISENSY_API_KEY);
-    const ready = provider === 'aisensy' ? aisensyReady : metaReady;
+    const configured: Record<WhatsAppProvider, boolean> = { meta: metaReady, wati: Boolean(e.WATI_API_URL && e.WATI_API_TOKEN), aisensy: Boolean(e.AISENSY_API_KEY) };
+    const webhook: Record<WhatsAppProvider, boolean> = { meta: Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN), wati: Boolean(e.WATI_WEBHOOK_SECRET), aisensy: false };
+    const ready = configured[provider];
+    const state = (p: WhatsAppProvider) => ({ configured: configured[p], webhook: webhook[p], conversations: PROVIDER_CHATS[p] });
+    const base = e.API_PUBLIC_URL.replace(/\/+$/, '');
     return {
       credentials: creds,
       whatsappProviders: {
         selected: provider,
-        meta: { configured: metaReady, webhook: Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN), conversations: true },
-        aisensy: { configured: aisensyReady, webhook: false, conversations: false },
+        meta: state('meta'),
+        wati: state('wati'),
+        aisensy: state('aisensy'),
+        // This list is for integration admins only; WATI's address holds its secret.
+        webhookUrl: provider === 'meta' ? `${base}/api/v1/webhooks/whatsapp` : provider === 'wati' && e.WATI_WEBHOOK_SECRET ? `${base}/api/v1/webhooks/wati/${e.WATI_WEBHOOK_SECRET}` : null,
       },
       channels: {
         mockMode: e.CHANNELS_MOCK,
-        email: creds.some((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED') && !e.CHANNELS_MOCK ? 'gmail' : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not connected' : 'mock',
-        whatsapp: ready && !e.CHANNELS_MOCK ? (provider === 'aisensy' ? 'aisensy (templates only)' : 'meta cloud api') : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not configured' : 'mock',
-        whatsappWebhook: provider === 'meta' && Boolean(e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN),
+        mailbox: e.MAILBOX_ADDRESS ?? null,
+        email: e.MAILBOX_ADDRESS && !e.CHANNELS_MOCK ? 'mailbox' : creds.some((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED') && !e.CHANNELS_MOCK ? 'gmail' : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not connected' : 'mock',
+        whatsapp: ready && !e.CHANNELS_MOCK ? `${PROVIDER_NAME[provider]}${PROVIDER_CHATS[provider] ? '' : ' (templates only)'}`.toLowerCase() : e.NODE_ENV === 'production' && !e.CHANNELS_MOCK ? 'not configured' : 'mock',
+        whatsappWebhook: webhook[provider],
         googleOAuthConfigured: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
         calendar: (() => {
           const g = creds.find((c) => c.provider === 'GOOGLE_WORKSPACE' && c.status === 'CONNECTED');
@@ -236,6 +251,14 @@ export class WebhooksController {
   @HttpCode(200)
   receive(@Req() req: RawBodyRequest<Request>) {
     return this.service.receiveWhatsApp(req.rawBody, req.header('x-hub-signature-256'), req.body);
+  }
+
+  @Public()
+  @SkipThrottle()
+  @Post('webhooks/wati/:secret')
+  @HttpCode(200)
+  wati(@Param('secret') secret: string, @Body() body: unknown) {
+    return this.service.receiveWati(secret, body);
   }
 
   @Public()

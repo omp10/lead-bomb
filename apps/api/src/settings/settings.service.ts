@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { assignUnownedLeads, desksConfig, deskWhere, Prisma } from '@appzeto/database';
-import { DEFAULT_MARKET_SWITCH, type Desk, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
+import { type ApiEnv, DEFAULT_MARKET_SWITCH, type Desk, LIVE_EVENTS_CHANNEL, MARKET_TIERS, MARKETS, marketCode, parseSetting, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { AuditLogService } from '../common/audit-log.service';
+import { ENV } from '../config/env.module';
 import { PrismaService } from '../infra/prisma.service';
 import { RedisService } from '../infra/redis.service';
 
@@ -13,6 +14,7 @@ export class SettingsService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly audit: AuditLogService,
+    @Inject(ENV) private readonly env: ApiEnv,
   ) {}
 
 /** Every market with its switch, recommendation and today's activity, for Settings → Markets. */
@@ -52,7 +54,7 @@ export class SettingsService {
       db.approval.count({ where: { type: 'FIRST_OUTREACH', status: 'PENDING', lead: deskWhere(desk) } }),
       db.message.count({ where: { sentAt: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) }, meta: { path: ['kind'], equals: 'first_outreach' }, conversation: { lead: deskWhere(desk) } } }),
     ]);
-    return { desk, on: policy.autoSendFirstEmails[desk], gmailConnected: gmail > 0, waiting, sentToday, maxEmailsPerDay: policy.maxEmailsPerDay };
+    return { desk, on: policy.autoSendFirstEmails[desk], emailConnected: gmail > 0 || Boolean(this.env.MAILBOX_ADDRESS), waiting, sentToday, maxEmailsPerDay: policy.maxEmailsPerDay };
   }
 
   async setAutoSend(desk: Desk, body: unknown, userId: string) {

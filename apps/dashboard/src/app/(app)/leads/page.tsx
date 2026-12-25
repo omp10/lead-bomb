@@ -10,6 +10,7 @@ import { ago } from '@/lib/format';
 import { label, STAGES, stageTone, TEMPERATURES, tempTone } from '@/lib/labels';
 import { useCan } from '@/lib/session';
 import { LeadsTabs } from '@/components/leads-tabs';
+import { AutoWhatsAppCard } from '@/components/whatsapp/auto-start';
 import { Link, usePathname, useRouter, useDesk } from '@/lib/nav';
 
 interface LeadRow {
@@ -228,6 +229,7 @@ function LeadsInner() {
           </>
         )}
       />
+      <AutoWhatsAppCard />
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <Input placeholder="Search company or domain…" value={search} onChange={(e) => setSearch(e.target.value)} className="sm:col-span-2 lg:col-span-5" aria-label="Search" />
         <Select aria-label="Stage" value={filters.stage} onChange={(e) => update({ stage: e.target.value })} options={[{ value: '', label: 'All stages' }, ...STAGES.map((s) => ({ value: s, label: label(s) }))]} />

@@ -30,6 +30,7 @@ import { AuditsModule } from './audits/audits.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { MeetingsModule } from './meetings/meetings.module';
 import { TeamModule } from './team/team.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -45,6 +46,8 @@ export class AppModule {
           pinoHttp: {
             level: env.LOG_LEVEL,
             transport: env.NODE_ENV === 'development' ? { target: 'pino-pretty', options: { singleLine: true } } : undefined,
+            // Two webhook addresses hold a secret: keep it out of the logs.
+            serializers: { req: (r: { url?: string }) => ({ ...r, url: r.url?.replace(/(webhooks\/(?:wati|indiamart)\/)[^/?]+/, '$1[secret]') }) },
             redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'req.body.refreshToken'],
             autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
           },
@@ -74,6 +77,7 @@ export class AppModule {
         ScoringModule,
         ConversationsModule,
         WebhooksModule,
+        WhatsAppModule,
         MeetingsModule,
         DashboardModule,
         TeamModule,

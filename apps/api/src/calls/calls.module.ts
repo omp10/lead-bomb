@@ -1,6 +1,6 @@
 import { Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { findSuppression, Prisma, suppressContact } from '@appzeto/database';
+import { findSuppression, Prisma, suppressContact, whatsappConversation } from '@appzeto/database';
 import { countrySpellings, HOME_COUNTRY, JOB_PRIORITY, marketFor, parseSetting, PERMISSIONS, QUEUES, SETTINGS, type SettingKey, type SettingValue } from '@appzeto/shared';
 import { z } from 'zod';
 import { type AuthUser, CurrentUser, RequirePermissions } from '../common/auth.decorators';
@@ -177,7 +177,7 @@ export class CallsService {
     if (!policy.whatsappTemplate) {
       return { contactId: contact.id, whatsappStarted: false, reason: 'Consent saved. Set the opening template (Settings → General → outreach.policy.whatsappTemplate) to send the first WhatsApp message.' };
     }
-    const conversation = await this.prisma.db.conversation.create({ data: { leadId: lead.id, contactId: contact.id, channel: 'WHATSAPP', mode: 'AI' } });
+    const conversation = await whatsappConversation(this.prisma.db, { leadId: lead.id, contactId: contact.id, phoneE164: phone });
     const message = await this.prisma.db.message.create({
       data: {
         conversationId: conversation.id,

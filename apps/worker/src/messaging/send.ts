@@ -1,12 +1,14 @@
 import type { AiService } from '@appzeto/ai';
-import { acquireConversationLock, findSuppression, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
+import { acquireConversationLock, findSuppression, onWhatsAppFailure, type Prisma, type PrismaClient, releaseConversationLock } from '@appzeto/database';
 import { ChannelError, type WhatsAppChannel } from '@appzeto/integrations';
-import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, isInternational, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, whatsappEmailUrl, type WorkerEnv } from '@appzeto/shared';
+import { countrySpellings, HOME_COUNTRY, inSendWindow, demoAttachment, inWhatsAppServiceWindow, isFreeMailbox, isInternational, marketFor, marketSwitchFor, nextSendWindowStart, PRE_CONTACT_STAGES, sendWindowFor, type TemplateSend, templateBlanks, whatsappEmailUrl, type WorkerEnv } from '@appzeto/shared';
 import { sendTimeWindow } from '../learning/ab-tests';
 import type { Logger } from 'pino';
 import { DeferError } from '../runtime/agent-job';
 import type { ChannelProvider } from './channels';
 import { composeEmail, composeWhatsApp, unsubscribeUrl } from './compose';
+import { websiteCheckOpening } from './website-check';
+import { backInLine, fillTemplate, planWhatsAppFollowUp } from './whatsapp';
 
 export interface SendDeps {
   prisma: PrismaClient;
@@ -17,9 +19,11 @@ export interface SendDeps {
 }
 
 /** Kinds of outbound message, stored in Message.meta.kind. */
-export type OutboundKind = 'first_outreach' | 'follow_up' | 'reply' | 'human' | 'meeting_proposal' | 'meeting_confirmation' | 'meeting_reminder' | 'meeting_cancelled';
+export type OutboundKind = 'first_outreach' | 'campaign' | 'follow_up' | 'reply' | 'human' | 'meeting_proposal' | 'meeting_confirmation' | 'meeting_reminder' | 'meeting_cancelled';
 
 export interface MessageMeta {
+  /** The AI's last reply before a person takes the chat: it may still go out. */
+  lastBeforePerson?: boolean;
   kind?: OutboundKind;
   aiMock?: boolean;
   approvedById?: string;
@@ -28,6 +32,10 @@ export interface MessageMeta {
   channelMock?: boolean;
   guardrails?: unknown;
   followUpId?: string;
+  /** WhatsApp: this message is an approved template with these values */
+  template?: TemplateSend;
+  /** The WhatsApp campaign that opened the chat */
+  waCampaignId?: string;
   /** Demos whose file should also be sent into a WhatsApp chat, after the text with the tracked link */
   attachDemoIds?: string[];
   [k: string]: unknown;
@@ -45,7 +53,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   const { prisma } = deps;
   const msg = await prisma.message.findUnique({
     where: { id: messageId },
-    include: { conversation: { include: { contact: true, lead: { include: { company: { select: { domain: true, name: true, country: true } }, campaign: true } } } } },
+    include: { conversation: { include: { contact: true, lead: { include: { company: { select: { id: true, domain: true, name: true, country: true } }, campaign: true } } } } },
   });
   if (!msg) return { skipped: 'message deleted' };
   if (msg.status !== 'QUEUED') return { skipped: `message is ${msg.status}` };
@@ -72,7 +80,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   if (contact.consentStatus === 'WITHDRAWN') return reject('Contact withdrew consent');
   // A draft a person approved may go out even after the thread was handed to a human.
   const humanApproved = Boolean(meta.approvedById);
-  if (isAi && !humanApproved && conv.mode !== 'AI') return reject(`A person handles this conversation (mode ${conv.mode})`);
+  if (isAi && !humanApproved && conv.mode !== 'AI' && !(conv.mode === 'HUMAN' && meta.lastBeforePerson)) return reject(`A person handles this conversation (mode ${conv.mode})`);
   if (isAi && !humanApproved && lead.aiPaused) return reject('AI is paused for this lead');
   if (conv.mode === 'PAUSED') return reject('Conversation is paused');
   if ((lead.stage === 'DISQUALIFIED' && !isWebChat) || lead.stage === 'LOST') return reject(`Lead is ${lead.stage}`);
@@ -92,7 +100,19 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   } else {
     if (!contact.phoneE164) return reject('Contact has no WhatsApp number');
     // Free-form messages only inside the 24h window the contact opened; never cold WhatsApp.
-    if (!inWhatsAppServiceWindow(conv.lastInboundAt)) {
+    const windowOpen = inWhatsAppServiceWindow(conv.lastInboundAt);
+    if (meta.template && contact.consentStatus !== 'GRANTED') return reject('No recorded opt-in for template messages');
+    if (meta.kind === 'campaign') {
+      if (conv.lastInboundAt && conv.lastInboundAt > msg.createdAt) return reject('They wrote to us first');
+      const c = await prisma.whatsAppCampaign.findUnique({ where: { id: meta.waCampaignId ?? '' }, select: { status: true } });
+      if (c?.status !== 'ACTIVE') {
+        await backInLine(prisma, msg.id);
+        return { held: 'campaign is not running' };
+      }
+    }
+    if (meta.source === 'call_list' && !policy.whatsappTemplate && !meta.template) return reject('No approved opening template is set');
+    if (!windowOpen && !meta.template) {
+      if (meta.kind === 'follow_up') return reject('The 24-hour window closed before this follow-up');
       if (contact.consentStatus !== 'GRANTED') return reject('Outside the WhatsApp 24-hour window and no recorded opt-in');
       if (!policy.whatsappTemplate) return reject('Outside the WhatsApp 24-hour window: an approved template is required (outreach.policy.whatsappTemplate)');
     }
@@ -111,7 +131,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
   }
 
   // ── Pacing (unsolicited messages only; replies to the prospect go out immediately) ──
-  const unsolicited = meta.kind === 'first_outreach' || meta.kind === 'follow_up';
+  const unsolicited = meta.kind === 'first_outreach' || meta.kind === 'follow_up' || meta.kind === 'campaign';
   if (unsolicited) {
     // Abroad, cold email goes out in the prospect's own business hours and work week.
     const market = marketFor(lead.company.country);
@@ -167,6 +187,8 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
     let externalId: string;
     let threadId = conv.externalThreadId;
     let rfcMessageId: string | null = null;
+    /** What the person really received, when that differs from the draft */
+    let sentBody: string | null = null;
     try {
       if (emailChannel) {
         const lastInbound = await prisma.message.findFirst({ where: { conversationId: conv.id, direction: 'INBOUND' }, orderBy: { createdAt: 'desc' }, select: { meta: true } });
@@ -203,10 +225,24 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
       } else if (isWebChat) {
         externalId = `webchat-${msg.id}`; // the window fetches it from the API
       } else {
-        const firstAi = (await prisma.message.count({ where: { conversationId: conv.id, authorType: 'AI', status: { in: ['SENT', 'DELIVERED', 'READ'] } } })) === 0;
-        const r = inWhatsAppServiceWindow(conv.lastInboundAt)
-          ? await waChannel!.sendText(contact.phoneE164!, composeWhatsApp(msg.body, isAi, firstAi, (await deps.ai.settings.get('company.profile')).name))
-          : await waChannel!.sendTemplate(contact.phoneE164!, policy.whatsappTemplate!.name, policy.whatsappTemplate!.language, [contact.fullName ?? 'there']);
+        // Templates do not introduce the AI. Counted by subtraction: a NOT on a missing JSON key matches nothing.
+        const aiSent = { conversationId: conv.id, authorType: 'AI', status: { in: ['SENT', 'DELIVERED', 'READ'] } } satisfies Prisma.MessageWhereInput;
+        const firstAi = (await prisma.message.count({ where: aiSent })) === (await prisma.message.count({ where: { ...aiSent, meta: { path: ['template', 'name'], string_starts_with: '' } } }));
+        if (!meta.template && (meta.source === 'call_list' || !inWhatsAppServiceWindow(conv.lastInboundAt))) {
+          // Free text is not allowed now, or the call list asked for the template (its body is only a note): the approved opening template goes out instead, and the chat shows exactly that.
+          // Someone who agreed on a call reads what we found on their own website, once WhatsApp has approved that message.
+          const provider = await deps.channels.whatsappProvider();
+          const check = meta.source === 'call_list' ? await websiteCheckOpening(prisma, lead.company, provider) : null;
+          const t = check ? { name: check.template.name, language: check.template.language, variables: check.variables } : policy.whatsappTemplate!;
+          const row = check?.template ?? (await prisma.whatsAppTemplate.findFirst({ where: { provider, name: t.name, language: t.language } }));
+          const filled = await fillTemplate(deps, { name: t.name, language: t.language, namedBlanks: row?.namedBlanks ?? false, body: row?.body ?? '', blanks: row ? templateBlanks(row.body) : ['1'] }, t.variables, lead.id, contact.fullName);
+          if (meta.source !== 'call_list') meta.unsentText = msg.body;
+          meta.template = filled.send;
+          sentBody = filled.body || `WhatsApp opening template "${t.name}"`;
+        }
+        const r = meta.template
+          ? await waChannel!.sendTemplate(contact.phoneE164!, meta.template.name, meta.template.language, meta.template.params, { names: meta.template.names, messageId: msg.id })
+          : await waChannel!.sendText(contact.phoneE164!, composeWhatsApp(msg.body, isAi, firstAi, (await deps.ai.settings.get('company.profile')).name));
         externalId = r.externalId;
         threadId = contact.phoneE164;
       }
@@ -214,6 +250,10 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
       const retryable = err instanceof ChannelError ? err.retryable : true;
       await prisma.message.update({ where: { id: msg.id }, data: retryable ? { error: null } : { status: 'FAILED', error: (err as Error).message.slice(0, 500) } });
       if (retryable) throw err;
+      if (isWhatsApp) {
+        await onWhatsAppFailure(prisma, { phoneE164: contact.phoneE164, code: (err as ChannelError).code, templateName: meta.template?.name });
+        if (meta.followUpId) await prisma.followUp.update({ where: { id: meta.followUpId }, data: { status: 'FAILED', skipReason: (err as Error).message.slice(0, 300) } });
+      }
       return { failed: (err as Error).message };
     }
 
@@ -221,7 +261,7 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
     await prisma.$transaction(async (tx) => {
       await tx.message.update({
         where: { id: msg.id },
-        data: { status: 'SENT', externalId, sentAt: now, error: null, meta: { ...meta, rfcMessageId, channelMock: channelIsMock } as Prisma.InputJsonValue },
+        data: { status: 'SENT', externalId, sentAt: now, error: null, ...(sentBody ? { body: sentBody } : {}), meta: { ...meta, rfcMessageId, channelMock: channelIsMock } as unknown as Prisma.InputJsonValue },
       });
       await tx.conversation.update({ where: { id: conv.id }, data: { externalThreadId: threadId, lastMessageAt: now, status: 'WAITING_PROSPECT' } });
       await tx.lead.update({
@@ -249,9 +289,10 @@ export async function sendMessage(deps: SendDeps, messageId: string) {
         }
       }
     });
+    if (isWhatsApp && isAi) await planWhatsAppFollowUp(deps, conv, meta, lead.company.country, contact.timezone).catch((err) => deps.log.warn({ err: (err as Error).message }, 'WhatsApp follow-up not planned'));
     // The text already carries the link, so a file that cannot be sent never fails or repeats the message.
     const attachments = isWhatsApp && meta.attachDemoIds?.length && inWhatsAppServiceWindow(conv.lastInboundAt) ? await sendDemoFiles(deps, waChannel!, contact.phoneE164!, lead.id, meta.attachDemoIds) : [];
-    if (attachments.length) await prisma.message.update({ where: { id: msg.id }, data: { meta: { ...meta, rfcMessageId, channelMock: channelIsMock, attachments } as Prisma.InputJsonValue } });
+    if (attachments.length) await prisma.message.update({ where: { id: msg.id }, data: { meta: { ...meta, rfcMessageId, channelMock: channelIsMock, attachments } as unknown as Prisma.InputJsonValue } });
     return { sent: true, externalId, channel: conv.channel, mock: channelIsMock, ...(attachments.length ? { attachments } : {}) };
   } finally {
     await releaseConversationLock(prisma, conv.id, lock);

@@ -6,13 +6,15 @@ import {
   GoogleCalendarProvider,
   MockCalendarProvider,
   GmailChannel,
+  MailboxChannel,
   MockEmailChannel,
   AiSensyChannel,
   MockWhatsAppChannel,
+  WatiChannel,
   WhatsAppCloudChannel,
   type WhatsAppChannel,
 } from '@appzeto/integrations';
-import { decryptSecret, parseSetting, SETTINGS, type WorkerEnv } from '@appzeto/shared';
+import { decryptSecret, parseSetting, PROVIDER_NAME, SETTINGS, type WhatsAppProvider, type WorkerEnv } from '@appzeto/shared';
 
 export class ChannelNotConnectedError extends Error {}
 
@@ -49,16 +51,26 @@ export class ChannelProvider {
     return gmail;
   }
 
+  /** The mailbox set on the server (Hostinger), or null. */
+  mailbox(): MailboxChannel | null {
+    const e = this.env;
+    if (e.CHANNELS_MOCK || !e.MAILBOX_ADDRESS || !e.MAILBOX_PASSWORD_BASE64) return null;
+    return new MailboxChannel({ address: e.MAILBOX_ADDRESS, password: Buffer.from(e.MAILBOX_PASSWORD_BASE64, 'base64').toString('utf8'), smtpHost: e.MAILBOX_SMTP_HOST, imapHost: e.MAILBOX_IMAP_HOST });
+  }
+
+  /** Where client emails go out: the mailbox when set, otherwise Gmail. */
   async email(): Promise<EmailChannel> {
+    const mailbox = this.mailbox();
+    if (mailbox) return mailbox;
     await this.gmail();
-    if (!this.cache!.email) throw new ChannelNotConnectedError('Email is not connected (Settings → Integrations → Google).');
+    if (!this.cache!.email) throw new ChannelNotConnectedError('Email is not connected (Setup → Integrations).');
     return this.cache!.email;
   }
 
-private waProvider?: { at: number; provider: 'meta' | 'aisensy' };
+  private waProvider?: { at: number; provider: WhatsAppProvider };
 
   /** The provider chosen in Settings → Integrations (cached for a minute). */
-  async whatsappProvider(): Promise<'meta' | 'aisensy'> {
+  async whatsappProvider(): Promise<WhatsAppProvider> {
     if (this.waProvider && Date.now() - this.waProvider.at < 60_000) return this.waProvider.provider;
     let provider = SETTINGS['channels.whatsapp'].default.provider;
     const stored = await this.prisma.systemSetting.findUnique({ where: { key: 'channels.whatsapp' } }).catch(() => null);
@@ -76,11 +88,12 @@ private waProvider?: { at: number; provider: 'meta' | 'aisensy' };
     const e = this.env;
     const provider = await this.whatsappProvider();
     if (!e.CHANNELS_MOCK && provider === 'aisensy' && e.AISENSY_API_KEY) return new AiSensyChannel({ apiKey: e.AISENSY_API_KEY });
+    if (!e.CHANNELS_MOCK && provider === 'wati' && e.WATI_API_URL && e.WATI_API_TOKEN) return new WatiChannel({ baseUrl: e.WATI_API_URL, token: e.WATI_API_TOKEN });
     if (!e.CHANNELS_MOCK && provider === 'meta' && e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_GRAPH_API_VERSION) {
       return new WhatsAppCloudChannel({ phoneNumberId: e.WHATSAPP_PHONE_NUMBER_ID, accessToken: e.WHATSAPP_ACCESS_TOKEN, graphVersion: e.WHATSAPP_GRAPH_API_VERSION });
     }
     if (this.mockAllowed()) return new MockWhatsAppChannel();
-    throw new ChannelNotConnectedError(provider === 'aisensy' ? 'WhatsApp via AiSensy is not configured (AISENSY_API_KEY).' : 'WhatsApp via Meta is not configured (WHATSAPP_* environment variables).');
+    throw new ChannelNotConnectedError(`WhatsApp via ${PROVIDER_NAME[provider]} is not connected (Setup → Integrations).`);
   }
 
   /**

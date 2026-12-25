@@ -38,7 +38,7 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
   const isEmail = !isMeeting && approval.message?.conversation?.channel === 'EMAIL';
   const desk = useDesk();
   const sending = useQuery({ queryKey: ['auto-send', desk], queryFn: () => api.get<AutoSend>('settings/auto-send'), enabled: isEmail });
-  const noGmail = isEmail && sending.data?.gmailConnected === false;
+  const noMailbox = isEmail && sending.data?.emailConnected === false;
   const hasMock = !isMeeting && (MOCK.test(body) || (showSubject && MOCK.test(subject)));
 
   const done = (msg: string) => {
@@ -99,7 +99,7 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
           {hasMock && <Notice>This draft was written by the mock AI. Rewrite it and remove the [MOCK] label before it can be approved.</Notice>}
         </>
       )}
-      {noGmail && <Notice>Gmail is not connected, so this email cannot be sent yet. Connect it in Setup, Integrations.</Notice>}
+      {noMailbox && <Notice>Email is not connected, so this email cannot be sent yet. Connect it in Setup, Integrations.</Notice>}
       <Field label={rejecting ? 'Reason for rejecting (required)' : 'Note (optional)'}>
         <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={rejecting ? 'e.g. Wrong product for this lead' : ''} />
       </Field>
@@ -116,7 +116,7 @@ export function ApprovalEditor({ approval, onDone }: { approval: ApprovalLike; o
             <Button size="sm" icon={<X className="size-3.5" />} onClick={() => setRejecting(true)} disabled={busy !== null}>
               Reject…
             </Button>
-            <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} loading={busy === 'approve'} disabled={hasMock || noGmail || (!isMeeting && !body.trim())} onClick={approve}>
+            <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} loading={busy === 'approve'} disabled={hasMock || noMailbox || (!isMeeting && !body.trim())} onClick={approve}>
               {isMeeting ? 'Approve booking' : body !== original ? 'Approve edited version' : 'Approve and send'}
             </Button>
           </>

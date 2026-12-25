@@ -27,10 +27,21 @@ export const baseEnvSchema = z.object({
   CHANNELS_MOCK: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
+  /** Mailbox for client emails when it is not Gmail (Hostinger by default). Used instead of Gmail once set. */
+  MAILBOX_ADDRESS: z.preprocess(emptyToUndefined, z.email().optional()),
+  MAILBOX_SMTP_HOST: z.preprocess(emptyToUndefined, z.string().default('smtp.hostinger.com')),
+  MAILBOX_IMAP_HOST: z.preprocess(emptyToUndefined, z.string().default('imap.hostinger.com')),
   WHATSAPP_PHONE_NUMBER_ID: optionalString,
   WHATSAPP_ACCESS_TOKEN: optionalString,
   /** Graph API version, e.g. "v23.0". Required for WhatsApp: use the current one from Meta's changelog. */
   WHATSAPP_GRAPH_API_VERSION: z.preprocess(emptyToUndefined, z.string().regex(/^v\d+\.\d+$/).optional()),
+  /** WhatsApp Business Account id: needed to list templates from Meta. */
+  WHATSAPP_BUSINESS_ACCOUNT_ID: optionalString,
+  /** WATI API access: the host from WATI (Developers), e.g. https://live-mt-server.wati.io, and its token. */
+  WATI_API_URL: z.preprocess(emptyToUndefined, z.string().regex(/^https:\/\/([a-z0-9-]+\.)+wati\.io$/, 'must look like https://live-mt-server.wati.io').optional()),
+  WATI_API_TOKEN: optionalString,
+  /** Secret part of our WATI webhook address: /api/v1/webhooks/wati/<secret>. WATI does not sign webhooks. */
+  WATI_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(24).optional()),
   /** AiSensy API Campaign key (Developer → API Campaign key). Used when Settings → Integrations picks AiSensy. */
   AISENSY_API_KEY: optionalString,
   /** IndiaMART Lead Manager CRM key (Lead Manager → Import/Export Leads → Pull API). */
@@ -57,6 +68,8 @@ export const apiEnvSchema = baseEnvSchema.extend({
 });
 
 export const workerEnvSchema = baseEnvSchema.extend({
+  /** Base64, so any character is safe in .env. Set it with infrastructure/scripts/set-key.sh mailbox. */
+  MAILBOX_PASSWORD_BASE64: optionalString,
   /** Prospect messages handled at the same time (each waits mostly on the AI). Raise for big campaigns. */
   CONVERSATION_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(12),
   BROWSER_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),

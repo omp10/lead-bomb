@@ -19,7 +19,7 @@ import { useRouter } from '@/lib/nav';
 interface Integrations {
   whatsappProviders?: WhatsAppProviders;
   credentials: { id: string; provider: string; label: string | null; status: string; publicInfo: { email?: string } | null; scopes: string[]; updatedAt: string }[];
-  channels: { mockMode: boolean; email: string; whatsapp: string; whatsappWebhook: boolean; googleOAuthConfigured: boolean; calendar: string };
+  channels: { mockMode: boolean; mailbox: string | null; email: string; whatsapp: string; whatsappWebhook: boolean; googleOAuthConfigured: boolean; calendar: string };
 }
 
 const tone = (v: string) => (v === 'mock' ? 'amber' : v.startsWith('not') || v.startsWith('reconnect') ? 'red' : 'green');
@@ -54,7 +54,7 @@ function IntegrationsInner() {
         <Card title="Channels in use">
           <KeyValue
             items={[
-              ['Email', <Badge key="e" tone={tone(channels.email)}>{label(channels.email)}</Badge>],
+              ['Email', <Badge key="e" tone={tone(channels.email)}>{channels.email === 'mailbox' ? channels.mailbox : label(channels.email)}</Badge>],
               ['Calendar', <Badge key="c" tone={tone(channels.calendar)}>{label(channels.calendar)}</Badge>],
               ['WhatsApp', <Badge key="w" tone={tone(channels.whatsapp)}>{label(channels.whatsapp)}</Badge>],
               ['WhatsApp webhook', <Badge key="h" tone={channels.whatsappWebhook ? 'green' : 'gray'}>{channels.whatsappWebhook ? 'Configured' : 'Not configured'}</Badge>],

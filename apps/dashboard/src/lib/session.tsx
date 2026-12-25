@@ -49,7 +49,7 @@ export const useLive = () => useContext(LiveCtx);
 const TOPIC_KEYS: Record<string, string[]> = {
   notifications: ['notifications'],
   approvals: ['approvals', 'overview', 'conversation'],
-  conversations: ['conversations', 'conversation', 'overview'],
+  conversations: ['conversations', 'conversation', 'overview', 'whatsapp'],
   meetings: ['meetings', 'meeting', 'overview'],
   leads: ['leads', 'lead', 'score', 'overview', 'campaigns'],
   agents: ['agents', 'runs', 'overview', 'usage', 'agent-control'],

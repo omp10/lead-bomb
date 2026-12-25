@@ -5,6 +5,7 @@
 # Settings (environment or .env):
 #   BACKUP_DIR            where to write (default /var/backups/appzeto-ai)
 #   BACKUP_KEEP_DAYS      delete local and off-server backups older than this (default 14)
+#   BACKUP_KEEP_FILES     how many local copies of the storage volume to keep (default 3; each one is a full copy)
 #   BACKUP_RCLONE_REMOTE  rclone destination for an off-server copy, e.g. "offsite:my-bucket/appzeto"
 #   BACKUP_PASSPHRASE     encrypts the off-server copy (required with a remote)
 # setup-offsite.sh asks for the storage account and fills the last two in.
@@ -21,6 +22,8 @@ BACKUP_DIR=${BACKUP_DIR:-$(env_value BACKUP_DIR)}; BACKUP_DIR=${BACKUP_DIR:-/var
 KEEP_DAYS=${BACKUP_KEEP_DAYS:-$(env_value BACKUP_KEEP_DAYS)}; KEEP_DAYS=${KEEP_DAYS:-14}
 REMOTE=${BACKUP_RCLONE_REMOTE:-$(env_value BACKUP_RCLONE_REMOTE)}
 [[ "$KEEP_DAYS" =~ ^[1-9][0-9]*$ ]] || { echo "BACKUP_KEEP_DAYS must be a whole number of days" >&2; exit 1; }
+KEEP_FILES=${BACKUP_KEEP_FILES:-$(env_value BACKUP_KEEP_FILES)}; KEEP_FILES=${KEEP_FILES:-3}
+[[ "$KEEP_FILES" =~ ^[1-9][0-9]*$ ]] || { echo "BACKUP_KEEP_FILES must be a whole number" >&2; exit 1; }
 
 # The panel shows the result (Setup > Integrations > Backups) and admins are alerted on failure.
 step=starting
@@ -80,5 +83,7 @@ fi
 
 step="removing old local backups"
 find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'db-*.dump' -o -name 'storage-*.tgz' \) -mtime +"$KEEP_DAYS" -print -delete
+# Each storage copy is complete and grows with every lead: only the newest few stay. Names sort by date.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'storage-*.tgz' | sort -r | tail -n +$((KEEP_FILES + 1)) | while IFS= read -r old; do echo "$old"; rm -f -- "$old"; done
 find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.part' -mmin +240 -delete
 log "Backup finished"

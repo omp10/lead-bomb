@@ -346,6 +346,7 @@ model User {
   meetings              Meeting[]
   approvalsDecided      Approval[]
   campaignsCreated      Campaign[]
+  whatsappCampaigns WhatsAppCampaign[]
   knowledgeDocs         KnowledgeDocument[]
   auditLogs             AuditLog[]
   notifications         Notification[]
@@ -582,6 +583,7 @@ model Contact {
   leads         Lead[]
   conversations Conversation[]
   meetings      Meeting[]
+  waRecipients  WhatsAppCampaignRecipient[]
 
   @@unique([companyId, emailNormalized])
   @@index([emailNormalized])
@@ -642,6 +644,7 @@ model Lead {
   conversations  Conversation[]
   meetings       Meeting[]
   followUps      FollowUp[]
+  waRecipients   WhatsAppCampaignRecipient[]
   approvals      Approval[]
   agentRuns      AgentRun[]
   usageLogs      UsageLog[]
@@ -769,6 +772,104 @@ model Note {
 
 // ─────────────────────── Conversations ───────────────────────
 
+enum WaCampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  DONE
+}
+
+enum WaRecipientStatus {
+  WAITING
+  QUEUED
+  SKIPPED
+}
+
+/// An approved message template of the WhatsApp provider. Only templates may open a chat.
+model WhatsAppTemplate {
+  id         String   @id @default(cuid())
+  /// meta | wati | aisensy
+  provider   String
+  /// Template name; for AiSensy the API campaign name
+  name       String
+  language   String
+  category   String
+  /// APPROVED, PENDING, REJECTED, PAUSED… as the provider reports it
+  status     String
+  body       String
+  /// Blanks of the body in the order their values are sent
+  blanks     String[]
+  namedBlanks Boolean @default(false)
+  buttons    String[]
+  quality    String?
+  /// Why it cannot be used here (for example a header picture)
+  unusable   String?
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  campaigns         WhatsAppCampaign[] @relation("OpeningTemplate")
+  followUpCampaigns WhatsAppCampaign[] @relation("FollowUpTemplate")
+
+  @@unique([provider, name, language])
+}
+
+/// Opens WhatsApp chats with people who agreed to it; the AI takes over when they answer.
+model WhatsAppCampaign {
+  id                 String           @id @default(cuid())
+  name               String
+  /// india | international
+  desk               String
+  status             WaCampaignStatus @default(DRAFT)
+  templateId         String
+  /// What fills each blank, in order (TEMPLATE_FIELDS key or "text:…")
+  variables          String[]
+  followUpTemplateId String?
+  followUpVariables  String[]
+  followUpAfterDays  Int              @default(3)
+  /// Only leads of this sales agent (null = all)
+  agentKey           String?
+  /// Keeps adding people who agree later
+  autoEnroll         Boolean          @default(false)
+  dailyLimit         Int              @default(50)
+  pausedReason       String?
+  createdById        String?
+  startedAt          DateTime?        @db.Timestamptz
+  finishedAt         DateTime?        @db.Timestamptz
+  createdAt          DateTime         @default(now()) @db.Timestamptz
+  updatedAt          DateTime         @updatedAt @db.Timestamptz
+
+  template         WhatsAppTemplate            @relation("OpeningTemplate", fields: [templateId], references: [id], onDelete: Restrict)
+  followUpTemplate WhatsAppTemplate?           @relation("FollowUpTemplate", fields: [followUpTemplateId], references: [id], onDelete: SetNull)
+  createdBy        User?                       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  recipients       WhatsAppCampaignRecipient[]
+
+  @@index([status])
+}
+
+model WhatsAppCampaignRecipient {
+  id         String            @id @default(cuid())
+  campaignId String
+  leadId     String
+  contactId  String
+  phoneE164  String
+  status     WaRecipientStatus @default(WAITING)
+  skipReason String?
+  messageId  String?           @unique
+  createdAt  DateTime          @default(now()) @db.Timestamptz
+  queuedAt   DateTime?         @db.Timestamptz
+
+  campaign WhatsAppCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  lead     Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact  Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  message  Message?         @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  /// One opening message per number and campaign
+  @@unique([campaignId, phoneE164])
+  @@index([campaignId, status])
+  @@index([leadId])
+  @@index([contactId])
+}
+
 model Conversation {
   id               String             @id @default(cuid())
   leadId           String
@@ -834,6 +935,7 @@ model Message {
   facts        LeadFact[]
   approvals    Approval[]
   followUp     FollowUp?
+  waRecipient  WhatsAppCampaignRecipient?
 
   @@unique([conversationId, externalId])
   @@index([conversationId, createdAt])

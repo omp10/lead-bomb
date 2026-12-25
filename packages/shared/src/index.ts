@@ -22,3 +22,4 @@ export * from './team';
 export * from './capture';
 export * from './fixed-text';
 export * from './competitors';
+export * from './whatsapp';

@@ -8,23 +8,34 @@ import { api, errorMessage } from '@/lib/api';
 import { useCan } from '@/lib/session';
 
 export interface WhatsAppProviders {
-  selected: 'meta' | 'aisensy';
+  selected: WhatsAppProvider;
   meta: { configured: boolean; webhook: boolean; conversations: boolean };
+  wati: { configured: boolean; webhook: boolean; conversations: boolean };
   aisensy: { configured: boolean; webhook: boolean; conversations: boolean };
+  /** Address to paste at the provider so that answers arrive here */
+  webhookUrl: string | null;
 }
+
+type WhatsAppProvider = 'meta' | 'wati' | 'aisensy';
 
 const OPTIONS = [
   {
     value: 'meta' as const,
     name: 'Meta Cloud API',
     blurb: 'Direct from Meta. Full AI conversations: templates, free-form replies in the 24-hour window, incoming messages and read receipts. No monthly fee.',
-    setup: 'Server keys: WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_GRAPH_API_VERSION, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN.',
+    setup: 'Server keys: WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_GRAPH_API_VERSION, WHATSAPP_BUSINESS_ACCOUNT_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN.',
+  },
+  {
+    value: 'wati' as const,
+    name: 'WATI',
+    blurb: 'WhatsApp partner with its own dashboard. Full AI conversations: templates, free-form replies, incoming messages and read receipts. Switch off WATI’s own bot so that only our AI answers.',
+    setup: 'Server keys: WATI_API_URL, WATI_API_TOKEN, WATI_WEBHOOK_SECRET.',
   },
   {
     value: 'aisensy' as const,
     name: 'AiSensy',
     blurb: 'Indian WhatsApp partner with its own dashboard. Its public API sends approved templates only: free-form AI replies and incoming messages need AiSensy’s Direct API, whose docs AiSensy shares with customers.',
-    setup: 'Server key: AISENSY_API_KEY (AiSensy → Developer → API Campaign key). Templates are AiSensy API campaigns: put the campaign name in the WhatsApp template setting.',
+    setup: 'Server key: AISENSY_API_KEY (AiSensy → Developer → API Campaign key). Templates are AiSensy API campaigns: add each one on the WhatsApp page.',
   },
 ];
 
@@ -36,12 +47,12 @@ export function WhatsAppProviderCard({ providers }: { providers: WhatsAppProvide
   const [busy, setBusy] = useState<string | null>(null);
   const canEdit = can('settings:manage');
 
-  const choose = async (provider: 'meta' | 'aisensy') => {
+  const choose = async (provider: WhatsAppProvider) => {
     if (provider === providers.selected || !canEdit) return;
     setBusy(provider);
     try {
       await api.put('settings/channels.whatsapp', { provider });
-      toast(`WhatsApp now uses ${provider === 'meta' ? 'Meta Cloud API' : 'AiSensy'} (applies within a minute)`);
+      toast(`WhatsApp now uses ${OPTIONS.find((o) => o.value === provider)!.name} (applies within a minute)`);
       qc.invalidateQueries({ queryKey: ['integrations'] });
     } catch (e) {
       toast(errorMessage(e), 'error');
@@ -52,7 +63,7 @@ export function WhatsAppProviderCard({ providers }: { providers: WhatsAppProvide
 
   return (
     <Card title="WhatsApp provider" className="lg:col-span-2">
-      <div role="radiogroup" aria-label="WhatsApp provider" className="grid gap-3 md:grid-cols-2">
+      <div role="radiogroup" aria-label="WhatsApp provider" className="grid gap-3 md:grid-cols-3">
         {OPTIONS.map((o) => {
           const p = providers[o.value];
           const selected = providers.selected === o.value;
@@ -82,8 +93,14 @@ export function WhatsAppProviderCard({ providers }: { providers: WhatsAppProvide
       {providers.selected === 'aisensy' && (
         <div className="mt-3">
           <Notice>
-            While AiSensy is selected, AI replies inside the 24-hour window fail with a clear error, and incoming WhatsApp messages do not reach the inbox. Opening templates to opted-in contacts still go out. Switch back to Meta for full conversations.
+            While AiSensy is selected, AI replies inside the 24-hour window fail with a clear error, and incoming WhatsApp messages do not reach the inbox. Opening templates to opted-in contacts still go out. Choose Meta or WATI for full conversations.
           </Notice>
+        </div>
+      )}
+      {providers.webhookUrl && (
+        <div className="mt-3 text-xs text-fg-muted">
+          Webhook address to paste at {OPTIONS.find((o) => o.value === providers.selected)!.name}, so that answers arrive here{providers.selected === 'wati' ? ' (keep it private, it holds a secret)' : ''}:
+          <code className="mt-1 block rounded bg-muted p-2 break-all text-fg">{providers.webhookUrl}</code>
         </div>
       )}
       <p className="mt-3 text-xs text-fg-muted">

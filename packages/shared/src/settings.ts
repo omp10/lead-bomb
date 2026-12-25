@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { templateVariableSchema, WHATSAPP_PROVIDERS, type WhatsAppProvider, whatsappConfigSchema } from './whatsapp';
 import { EXCLUDED_CHAINS } from './competitors';
 import { EVENTS_DEFAULT, eventsConfigSchema } from './team';
 import { CAPTURE_DEFAULT, captureConfigSchema } from './capture';
@@ -75,7 +76,7 @@ export const outreachPolicySchema = z.object({
   /** Loop guard: most AI replies in one conversation per day before a human is asked to step in. */
   maxAiRepliesPerConversationPerDay: z.number().int().min(1).max(50).default(6),
   /** Approved WhatsApp template for opening a chat with a consenting contact outside the 24-hour window. */
-  whatsappTemplate: z.object({ name: z.string(), language: z.string() }).nullable().default(null),
+  whatsappTemplate: z.object({ name: z.string().min(1), language: z.string().min(1), variables: z.array(templateVariableSchema).max(10).default(['first_name']) }).nullable().default(null),
   /** Auto-send AI replies to inbound messages (false = every reply needs approval). */
   autoSendReplies: z.boolean().default(true),
 });
@@ -274,11 +275,13 @@ export const SETTINGS = {
     schema: scoringConfigSchema,
     default: DEFAULT_SCORING_CONFIG,
   },
-  /** Which WhatsApp provider sends messages. Meta Cloud API supports full AI conversations; AiSensy sends approved templates only. */
+  /** Which WhatsApp provider carries messages. Meta and WATI support full AI conversations; AiSensy sends approved templates only. */
   'channels.whatsapp': {
-    schema: z.object({ provider: z.enum(['meta', 'aisensy']) }),
-    default: { provider: 'meta' } as { provider: 'meta' | 'aisensy' },
+    schema: z.object({ provider: z.enum(WHATSAPP_PROVIDERS) }),
+    default: { provider: 'meta' } as { provider: WhatsAppProvider },
   },
+  /** Limits and manners for WhatsApp campaigns and chats (WhatsApp page) */
+  'whatsapp.config': { schema: whatsappConfigSchema, default: whatsappConfigSchema.parse({}) },
   /** Buying-signal phrases checked on every prospect message (English, Hinglish, Hindi). */
   'conversation.signals': {
     schema: signalsConfigSchema,

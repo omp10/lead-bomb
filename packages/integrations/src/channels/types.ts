@@ -48,9 +48,16 @@ export interface EmailChannel {
 export interface WhatsAppChannel {
   readonly isMock: boolean;
   sendText(toE164: string, body: string): Promise<{ externalId: string; isMock: boolean }>;
-  sendTemplate(toE164: string, name: string, language: string, bodyParams: string[]): Promise<{ externalId: string; isMock: boolean }>;
+  sendTemplate(toE164: string, name: string, language: string, bodyParams: string[], opts?: TemplateOptions): Promise<{ externalId: string; isMock: boolean }>;
   /** A video or PDF by public link, inside the 24-hour window. Missing when the provider cannot do it. */
   sendMedia?(toE164: string, media: WhatsAppMedia): Promise<{ externalId: string; isMock: boolean }>;
+}
+
+export interface TemplateOptions {
+  /** Blank names in the order of the values, when the template uses names */
+  names?: string[];
+  /** Our message id: providers that give no id of their own send it back with delivery events */
+  messageId?: string;
 }
 
 export interface WhatsAppMedia {

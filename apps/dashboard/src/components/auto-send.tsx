@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useDesk } from '@/lib/nav';
 import { useCan } from '@/lib/session';
 
-export interface AutoSend { on: boolean; gmailConnected: boolean; waiting: number; sentToday: number; maxEmailsPerDay: number }
+export interface AutoSend { on: boolean; emailConnected: boolean; waiting: number; sentToday: number; maxEmailsPerDay: number }
 
 /** One switch per panel: new first emails to qualified leads go out without a person approving each one. */
 export function AutoSendCard() {
@@ -44,7 +44,7 @@ export function AutoSendCard() {
             {s.on
               ? `On. New emails to qualified leads go out by themselves, at most ${s.maxEmailsPerDay} a day. Sent today: ${s.sentToday}.`
               : 'Off. Every first email waits here until a person approves it.'}
-            {!s.gmailConnected && ' Gmail is not connected, so nothing can be sent yet.'}
+            {!s.emailConnected && ' Email is not connected, so nothing can be sent yet.'}
           </p>
         </div>
         <Switch on={s.on} disabled={busy || !can('settings:manage')} label={`Send first emails automatically, ${panel}`} onChange={(on) => (on ? setAsking(true) : void save(false))} />

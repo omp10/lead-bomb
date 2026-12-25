@@ -195,7 +195,7 @@ export async function draftFirstOutreach(deps: OutreachDeps, leadId: string, age
     violations.length > 0 ||
     (isMock && !channel.isMock);
   const reasons = [
-    !channel ? 'Email is not connected yet: connect Gmail before approving' : null,
+    !channel ? 'Email is not connected yet: connect a mailbox before approving' : null,
     !auto ? 'First emails wait for approval (automatic sending is off)' : opts.requestedById ? 'A person asked for this draft' : null,
     violations.length ? `Guardrails: ${violations.map((v) => v.detail).join('; ')}` : null,
     isMock && !channel?.isMock ? 'Written by the mock AI' : null,

@@ -49,3 +49,17 @@ describe('unsubscribeUrl', () => {
     expect(verifyUnsubscribeToken(url.split('/u/')[1]!, KEY)?.target).toBe('email:a@b.in');
   });
 });
+
+describe('composeWhatsApp', () => {
+  const notice = "Hi! I'm Appzeto's AI assistant (a person can join any time). ";
+  it('introduces the AI in its first message only', () => {
+    expect(composeWhatsApp('What would you like to build?', true, true, 'Appzeto')).toBe(`${notice}What would you like to build?`);
+    expect(composeWhatsApp('What would you like to build?', true, false, 'Appzeto')).toBe('What would you like to build?');
+    expect(composeWhatsApp('What would you like to build?', false, true, 'Appzeto')).toBe('What would you like to build?');
+  });
+  it('does not introduce it twice', () => {
+    const own = "Hi Om, thanks for reaching out! I'm Appzeto's AI assistant. What are you looking to build?";
+    expect(composeWhatsApp(own, true, true, 'Appzeto')).toBe(own);
+    expect(composeWhatsApp('We can build an AI assistant for your shop.', true, true, 'Appzeto')).toContain(notice);
+  });
+});

@@ -164,6 +164,29 @@ Email is the only cold channel. WhatsApp is used only with contacts who messaged
 
 Inbound handling (worker, no AI): bounces mark the address BOUNCED and suppress it; auto-replies are recorded and do not stop follow-ups; opt-out phrases from `outreach.policy` suppress the contact before any AI runs; replies from unknown senders are never answered automatically. AI replies are debounced 15 s, use approved knowledge only, and go to a person for pricing, negotiation, legal, anger, requests for a person, low confidence, guardrail hits (prices, timelines, guarantees, discounts, links not backed by approved material) or instruction-like text in the prospect's message.
 
+## WhatsApp campaigns
+
+A campaign sends one approved template to people whose permission is on record (`consentStatus = GRANTED`), a few at a time. Numbers found online never qualify. When someone answers, the same AI conversation agent as everywhere else takes over; Meta, WATI and AiSensy only carry messages.
+
+The worker checks every minute (`apps/worker/src/messaging/whatsapp.ts`): campaign and company limits over the last 24 hours, the send window, the market switch, the number of days since the last template, and the share of people who asked to stop. It pauses a campaign by itself when that share passes `pauseAtStopRate` (from 20 messages on) or when the provider reports a blocked account or a bad template. `sendMessage` checks permission again just before each message leaves. Within 24 hours of a person's last message the AI writes freely and, if the chat goes quiet, once more; after that only a template can go out.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/whatsapp/overview` | `campaigns:read` | Provider, what it can do, last 30 days, limits |
+| GET · POST | `/whatsapp/templates` | `campaigns:read` / `campaigns:manage` | POST adds one by hand (AiSensy) |
+| POST | `/whatsapp/templates/sync` | `campaigns:manage` | Reads the approved templates from Meta or WATI |
+| PUT | `/whatsapp/opening-template` | `settings:manage` | The template used after a call and outside the 24 hours |
+| GET | `/whatsapp/opt-ins?search=&page=` | `leads:read` | Who agreed, how and when; who asked to stop |
+| POST | `/whatsapp/opt-ins` | `campaigns:manage` | `{ method, proof, agreedOn, confirmed: true, agentKey?, people[] }`, up to 1,000. Suppressed and withdrawn people stay blocked |
+| GET · POST | `/whatsapp/campaigns` | `campaigns:read` / `campaigns:manage` | With results: sent, delivered, read, replied, stopped, hot, meetings |
+| PATCH · DELETE | `/whatsapp/campaigns/:id` | `campaigns:manage` | Daily limit and auto-add; only a campaign that never started can be deleted |
+| POST | `/whatsapp/campaigns/:id/start` | `campaigns:manage` and `approvals:decide` | Starting approves the text for everyone on the list |
+| POST | `/whatsapp/campaigns/:id/pause` | `campaigns:manage` | Queued messages go back in line |
+| GET | `/whatsapp/campaigns/:id/people?page=` | `campaigns:read` | Status and reason per person |
+| POST | `/webhooks/wati/:secret` | public, secret path | WATI messages and statuses. WATI does not sign its webhooks |
+
+Limits are the setting `whatsapp.config`.
+
 ## Meetings
 
 Times are offered by code, never by the model: free slots come from Google Calendar free/busy (plus every meeting we already booked), inside `meetings.config` working hours, after the notice period, with buffers, spread over different days, and shown in the prospect's time zone. When a prospect asks for a call, the AI writes one friendly line and the numbered slots are appended to it. A meeting is booked only when the prospect's own message picks one of the offered numbers (the model must quote their words, and the quote is checked); free/busy is checked again before booking, and a taken slot is re-offered. Booking creates the calendar event with a Google Meet link and an invite, sends a confirmation, moves the lead to MEETING_BOOKED, schedules reminders (`reminderHoursBefore`) and writes a briefing for the rep. If the lead already has an upcoming meeting, a new pick moves it instead of creating a second one. With `requireApprovalToBook` a person approves each booking (MEETING approval) after the prospect picks. Without Google connected, development uses a labelled mock calendar (`meet.invalid` links).

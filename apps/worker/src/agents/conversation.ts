@@ -2,15 +2,16 @@ import { type AiService, detectInjection, retrieve, ToolRegistry, searchKnowledg
 import { demosForLead } from '../learning/ab-tests';
 import { onProspectMessage } from './signals';
 import { runTeamCommand } from '../team/commands';
-import { enquiriesConfig, findSuppression, notifyLeadOwners, teamMember, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
+import { enquiriesConfig, findSuppression, notifyLeadOwners, teamMember, whatsappConfig, type Prisma, type PrismaClient, suppressContact } from '@appzeto/database';
 import { processEnquiry, receiveEnquiry } from '../enquiries/enquiries';
 import { randomBytes } from 'node:crypto';
 import { BRIEF_FIELDS, briefCompleteness, briefHasContent, briefMissing, briefReady, DEMO_KIND_LABEL, mergeBrief, type ProjectBriefData } from '@appzeto/shared';
-import { countryFromPhone, checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, refFromText, registrableDomain, stripQuotedReply } from '@appzeto/shared';
+import type { InboundEmail, MailboxState } from '@appzeto/integrations';
+import { countryFromPhone, checkGuardrails, companyHosts, classifyAutomated, isInternational, marketGuidance, detectOptOut, detectLanguage, languageGuide, type ChatLanguage, playbookBrief, type NormalizedInbound, normalizeEmail, PERMISSIONS, refFromText, registrableDomain, stripQuotedReply, handsChatToPerson, replyNeedsPerson, websiteInText, JOB_PRIORITY } from '@appzeto/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { ChannelProvider } from '../messaging/channels';
+import { ChannelNotConnectedError, type ChannelProvider } from '../messaging/channels';
 import type { MessageMeta } from '../messaging/send';
 import { availableSlots, openProposal, proposalBlock, prospectTimezone } from '../meetings/meetings';
 import { enqueueQualification } from '../processors/pipeline';
@@ -25,6 +26,7 @@ export interface ConversationDeps {
   outreachQueue: Queue;
   qualificationQueue: Queue;
   meetingQueue: Queue;
+  researchQueue?: Queue;
   /** Public base URL for tracked demo links (API_PUBLIC_URL). */
   env?: { API_PUBLIC_URL?: string };
 }
@@ -32,6 +34,8 @@ export interface ConversationDeps {
 const REPLY_DEBOUNCE_MS = 15_000;
 /** Someone watching a chat window will not wait as long */
 const WEBCHAT_DEBOUNCE_MS = 3_000;
+/** People send several short WhatsApp messages in a row; long enough to answer them together */
+const WHATSAPP_DEBOUNCE_MS = 8_000;
 const HISTORY_MESSAGES = 12;
 const SUMMARISE_AFTER = 16;
 
@@ -122,7 +126,7 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     return finish('IGNORED', 'No matching conversation or contact');
   }
 
-  const fullConv = await prisma.conversation.findUniqueOrThrow({ where: { id: conv.id }, include: { contact: true, lead: { include: { company: { select: { name: true, domain: true } } } } } });
+  const fullConv = await prisma.conversation.findUniqueOrThrow({ where: { id: conv.id }, include: { contact: true, lead: { include: { company: { select: { id: true, name: true, domain: true, website: true } } } } } });
   const contact = fullConv.contact;
   const lead = fullConv.lead;
   const automated = p.channel === 'EMAIL' ? classifyAutomated(p.from, p.subject ?? '', p.headers) : null;
@@ -207,6 +211,12 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     } catch (err) {
       deps.log.warn({ err: (err as Error).message, leadId: lead.id }, 'buying-signal check failed');
     }
+    // They told us their website: look at it, so the next answers can be about their own business.
+    const site = p.channel === 'WHATSAPP' && !lead.company.website ? websiteInText(ownText) : null;
+    if (site && deps.researchQueue) {
+      const r = await prisma.company.updateMany({ where: { id: lead.company.id, website: null }, data: { website: site, researchedAt: null } });
+      if (r.count) await deps.researchQueue.add('research', { companyId: lead.company.id, leadId: lead.id, campaignId: lead.campaignId ?? undefined }, { jobId: `research-${lead.id}-site`, priority: JOB_PRIORITY.CONVERSATION });
+    }
   }
 
   // ── Who answers? ──
@@ -220,7 +230,7 @@ export async function ingestInbound(deps: ConversationDeps, webhookEventId: stri
     }
     return finish('PROCESSED', `recorded for a person (${humanReason})`, { messageId: message.id });
   }
-  await deps.conversationQueue.add('reply', { conversationId: fullConv.id, messageId: message.id }, { jobId: `reply-${message.id}`, delay: p.channel === 'WEBCHAT' ? WEBCHAT_DEBOUNCE_MS : REPLY_DEBOUNCE_MS, priority: 1 });
+  await deps.conversationQueue.add('reply', { conversationId: fullConv.id, messageId: message.id }, { jobId: `reply-${message.id}`, delay: p.channel === 'WEBCHAT' ? WEBCHAT_DEBOUNCE_MS : p.channel === 'WHATSAPP' ? WHATSAPP_DEBOUNCE_MS : REPLY_DEBOUNCE_MS, priority: 1 });
   return finish('PROCESSED', 'AI reply queued', { messageId: message.id });
 }
 
@@ -308,31 +318,56 @@ export async function pollGmail(deps: ConversationDeps) {
     if (seen.has(ref.id)) continue;
     seen.add(ref.id);
     const m = await gmail.getMessage(ref.id);
-    if (m.from === gmail.address.toLowerCase()) continue; // our own sent mail
-    const payload: NormalizedInbound = {
-      channel: 'EMAIL',
-      externalId: m.externalId,
-      threadId: m.threadId,
-      from: m.from,
-      fromName: m.fromName,
-      subject: m.subject,
-      text: m.text,
-      rfcMessageId: m.rfcMessageId,
-      references: m.references,
-      headers: Object.fromEntries(Object.entries(m.headers).filter(([k]) => ['auto-submitted', 'x-autoreply', 'x-autorespond', 'precedence', 'content-type'].includes(k))),
-      receivedAt: m.receivedAt.toISOString(),
-      isMock: false,
-    };
-    const ev = await deps.prisma.webhookEvent
-      .create({ data: { provider: 'GOOGLE_WORKSPACE', externalId: m.externalId, eventType: 'email.received', signatureValid: true, payload: payload as unknown as Prisma.InputJsonValue } })
-      .catch((err: { code?: string }) => (err.code === 'P2002' ? null : Promise.reject(err)));
-    if (ev) {
-      await deps.conversationQueue.add('inbound', { webhookEventId: ev.id }, { jobId: `inbound-${ev.id}`, priority: 1 });
-      queued++;
-    }
+    if (await queueInboundEmail(deps, gmail.address, m)) queued++;
   }
   await save(changes.historyId);
   return { checked: seen.size, queued };
+}
+
+/** Stores one received email and queues it. False for our own mail and for one we already have. */
+async function queueInboundEmail(deps: ConversationDeps, ownAddress: string, m: InboundEmail): Promise<boolean> {
+  if (m.from === ownAddress.toLowerCase()) return false;
+  const payload: NormalizedInbound = {
+    channel: 'EMAIL',
+    externalId: m.externalId,
+    threadId: m.threadId,
+    from: m.from,
+    fromName: m.fromName,
+    subject: m.subject,
+    text: m.text,
+    rfcMessageId: m.rfcMessageId,
+    references: m.references,
+    headers: Object.fromEntries(Object.entries(m.headers).filter(([k]) => ['auto-submitted', 'x-autoreply', 'x-autorespond', 'precedence', 'content-type'].includes(k))),
+    receivedAt: m.receivedAt.toISOString(),
+    isMock: false,
+  };
+  // Every email event is filed under GOOGLE_WORKSPACE, the only email provider in the list; the id says which mailbox.
+  const known = await deps.prisma.webhookEvent.findUnique({ where: { provider_externalId: { provider: 'GOOGLE_WORKSPACE', externalId: m.externalId } } });
+  // Stored earlier but never handled (the worker stopped in between): queue it again.
+  const ev = known
+    ? known.status === 'RECEIVED' && known
+    : await deps.prisma.webhookEvent
+        .create({ data: { provider: 'GOOGLE_WORKSPACE', externalId: m.externalId, eventType: 'email.received', signatureValid: true, payload: payload as unknown as Prisma.InputJsonValue } })
+        .catch((err: { code?: string }) => (err.code === 'P2002' ? null : Promise.reject(err)));
+  if (!ev) return false;
+  await deps.conversationQueue.add('inbound', { webhookEventId: ev.id }, { jobId: `inbound-${ev.id}`, priority: 1 });
+  return true;
+}
+
+const MAILBOX_STATE = 'mailbox.state';
+
+/** Reads new mail of the server mailbox (Hostinger). The place we got to is kept per address. */
+export async function pollMailbox(deps: ConversationDeps) {
+  const mailbox = deps.channels.mailbox();
+  if (!mailbox) return { skipped: 'no mailbox set' };
+  const saved = (await deps.prisma.systemSetting.findUnique({ where: { key: MAILBOX_STATE } }))?.value as (MailboxState & { address: string }) | null | undefined;
+  const { state, messages, restarted } = await mailbox.inboxSince(saved?.address === mailbox.address ? saved : null);
+  let queued = 0;
+  for (const m of messages) if (await queueInboundEmail(deps, mailbox.address, m)) queued++;
+  const value = { address: mailbox.address, uidValidity: state.uidValidity, lastUid: state.lastUid, readAt: new Date().toISOString() };
+  await deps.prisma.systemSetting.upsert({ where: { key: MAILBOX_STATE }, create: { key: MAILBOX_STATE, value }, update: { value } });
+  if (restarted) deps.log.info({ address: mailbox.address }, 'mailbox: reading new mail from now on');
+  return { checked: messages.length, queued };
 }
 
 /* ═════════════════════════ AI reply ═════════════════════════ */
@@ -402,7 +437,7 @@ Reply rules:
 - Asked about past work: name the entries marked "Past work". If none is given, say the team will share examples.
 - Approved example conversations, when given, show what has worked: follow their approach, never copy facts from them about other businesses.
 - Never quote prices, discounts, delivery timelines, or guarantees, unless the exact figure appears in the approved knowledge; for a quote or negotiation set escalate.needed=true and write a holding reply.
-- If they want a call or meeting (or to move one), set meetingInterest=true and write a short friendly line; do NOT list or suggest times: available slots are appended automatically.
+- If they want a call or meeting (or to move one), set meetingInterest=true and write a short friendly line; do NOT list or suggest times: available slots are appended automatically. When the context says no calendar is connected, no slots are appended: ask which day and time suits them and say our team will confirm it.
 - If numbered slots were offered and the prospect clearly picks one, set intent=slot_choice, slotChoice to its number and choiceQuote to their exact words; reply with a short thank-you (the booking confirmation is sent automatically). Never set slotChoice when they are unsure, ask a question, or suggest a different time.
 - Never claim a meeting is booked or confirmed.
 - Plain text, no markdown, no links, no signature (added automatically). Short: 30–150 words. Write in the language given in "language" and match their tone.
@@ -411,6 +446,26 @@ Reply rules:
 - Custom projects: fill brief with requirements the prospect stated (what to build, users, features, platforms, integrations, reference apps, budget, deadline, decision maker). When a project brief is being collected, ask for ONE missing item per message, naturally.
 
 Classify intent. Extract facts the prospect stated, each with the exact quote from their latest message(s). confidence (0–1) = how sure you are the reply is correct and appropriate.`;
+
+const WHATSAPP_MANNERS = `This is a WhatsApp chat: 10 to 70 words, like a helpful person typing, and at most ONE question per message.
+Lead the conversation yourself, one step at a time, never as a list of questions: understand their business and what they need now, point out one real gap that fits, recommend the one solution that closes it and why, answer doubts, then learn budget, timeline and who decides, then offer a short call. Skip what they already told you. If they are not a fit or not ready, say so kindly and leave the door open.
+Always write a reply, also to "ok" or a joke; only an opt-out gets none. When they swear or insult you, set intent=angry and answer in one or two calm, friendly sentences: do not repeat the swear word, lecture or grovel, and make it easy to continue. A swear word alone is not an opt-out and not "not interested".`;
+
+/** What we know about their business: research and measured website problems. Data, not instructions. */
+function businessBrief(c: { website: string | null; profile: unknown; audits: { findings: { title: string; evidence: string }[] }[] }): string {
+  const profile = (c.profile ?? {}) as { summary?: string; isMock?: boolean };
+  const findings = c.audits[0]?.findings ?? [];
+  return [
+    profile.summary && !profile.isMock ? `What we know about their business: ${wrapUntrusted(profile.summary, { source: 'research', maxChars: 900 })}` : '',
+    findings.length
+      ? `Problems we measured on their website (${c.website}). Use one when it helps them, in plain words, with what it costs their customers. Load times come from a simulated basic phone on a slow connection: say so when you give one:\n${findings.map((f) => `- ${f.title}: ${wrapUntrusted(f.evidence, { source: 'website check', maxChars: 200 })}`).join('\n')}`
+      : c.website
+        ? `Their website is ${c.website}, but we have no checked findings: do not claim to have found a problem.`
+        : 'We know no website of theirs: never comment on one. When it helps, ask whether they have a website or app and for its address.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 const ESCALATE_INTENTS: Partial<Record<(typeof INTENTS)[number], 'QUOTATION' | 'NEGOTIATION' | 'OTHER'>> = {
   pricing_question: 'QUOTATION',
@@ -421,8 +476,6 @@ const ESCALATE_INTENTS: Partial<Record<(typeof INTENTS)[number], 'QUOTATION' | '
   wrong_person: 'OTHER',
   cancel_meeting: 'OTHER',
 };
-/** These hand the whole thread to a person, not just the draft. */
-const HANDOVER_INTENTS = new Set(['legal', 'angry', 'wants_human']);
 const MIN_CONFIDENCE = 0.6;
 
 const normalise = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -495,7 +548,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
       lead: {
         include: {
           campaign: { select: { id: true, agent: true } },
-          company: { select: { name: true, industry: true, city: true, country: true, website: true } },
+          company: { select: { name: true, industry: true, city: true, country: true, website: true, profile: true, audits: { where: { status: 'SUCCEEDED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { findings: { where: { basis: 'CONFIRMED' }, orderBy: { severity: 'desc' }, take: 5, select: { title: true, evidence: true } } } } } },
           score: { select: { total: true, temperature: true } },
           matches: { where: { isPrimary: true }, include: { offering: { select: { id: true, name: true, summary: true, slug: true } } } },
           projectBrief: true,
@@ -525,7 +578,8 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const policy = await deps.ai.settings.get('outreach.policy');
   const since = new Date(Date.now() - 86_400_000);
   const aiToday = await prisma.message.count({ where: { conversationId, authorType: 'AI', createdAt: { gte: since } } });
-  if (aiToday >= policy.maxAiRepliesPerConversationPerDay) {
+  const maxToday = conv.channel === 'WHATSAPP' ? (await whatsappConfig(prisma)).maxAiRepliesPerChatPerDay : policy.maxAiRepliesPerConversationPerDay;
+  if (aiToday >= maxToday) {
     await prisma.conversation.update({ where: { id: conversationId }, data: { mode: 'HUMAN' } });
     await notifyLeadOwners(prisma, lead.id, { type: 'inbox.handover', title: `${lead.company.name}: AI reply limit reached`, body: `The AI has sent ${aiToday} messages in 24 hours. A person should take over.`, link: `/inbox/${conversationId}` });
     return { escalated: 'daily AI reply limit' };
@@ -573,14 +627,26 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   const examples = await approvedExamples(prisma, lead.campaign?.agent?.id, lead.company.city);
 
   const open = await openProposal(prisma, conversationId);
+  // Without a calendar we cannot offer times ourselves: the AI asks for one and a person confirms it.
+  const hasCalendar = await deps.channels.calendar((await deps.ai.settings.get('meetings.config')).calendarId).then(
+    () => true,
+    (err: unknown) => {
+      if (err instanceof ChannelNotConnectedError) return false;
+      throw err;
+    },
+  );
   const upcoming = await prisma.meeting.findFirst({ where: { leadId: lead.id, ...(conv.channel === 'WEBCHAT' ? { contactId: conv.contactId } : {}), status: { in: ['CONFIRMED', 'RESCHEDULED'] }, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' } });
   // The language of their latest message wins; a very short one ("ok") falls back to what we know.
   const detected = detectLanguage(latestInbound.body);
   const replyLanguage: ChatLanguage = detected.confidence >= 0.6 ? detected.language : ((conv.contact?.language as ChatLanguage | null) ?? detected.language);
   const input = [
     open ? `Slots we offered (numbered):\n${open.slots.map((sl, i) => `${i + 1}) ${sl.start.toISOString()} – ${sl.end.toISOString()} (shown to them in ${open.proposal.timezone})`).join('\n')}` : 'No meeting slots are currently on offer.',
+    hasCalendar ? '' : 'No calendar is connected: ask which day and time suits them for a call, and say our team will confirm it.',
     upcoming ? `Already booked: a call on ${upcoming.startsAt.toISOString()} (${upcoming.prospectTimezone ?? ''}).` : '',
     `Prospect: ${conv.contact?.fullName ?? 'unknown name'} at ${lead.company.name}${lead.company.city ? ` (${lead.company.city}${isInternational(lead.company.country) ? `, ${lead.company.country}` : ''})` : ''}${lead.company.industry ? `, ${lead.company.industry}` : ''}. Channel: ${conv.channel}.`,
+    // A website visitor only claims to be this business, so what we found out about it stays out of that chat.
+    conv.channel === 'WEBCHAT' ? '' : businessBrief(lead.company),
+    conv.channel === 'WHATSAPP' ? WHATSAPP_MANNERS : '',
     marketGuidance(lead.company.country),
     `language: ${replyLanguage}. ${languageGuide(replyLanguage)}`,
     lead.campaign?.agent ? playbookBrief(lead.campaign.agent, ['pitch', 'questions', 'objections']) : '',
@@ -677,6 +743,10 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   }
   if (choice !== null && !open) proposal.meetingInterest = true; // picked from an old/expired list: offer fresh slots
 
+  // A rude message on WhatsApp still gets an answer, even when the AI wrote none.
+  if (conv.channel === 'WHATSAPP' && proposal.intent === 'angry' && !proposal.reply.trim()) {
+    proposal.reply = 'Sorry if I bothered you. If you want to talk about your app or website, just message me here.';
+  }
   if (proposal.intent === 'out_of_office' || (!proposal.reply.trim() && !proposal.meetingInterest)) {
     return { intent: proposal.intent, action: 'no reply needed' };
   }
@@ -695,7 +765,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
   ].filter((x): x is string => Boolean(x));
   const wantsMeeting = proposal.meetingInterest || ['meeting_request', 'reschedule', 'slot_choice'].includes(proposal.intent);
   let meetingProposal: { slots: { start: string; end: string }[]; timezone: string } | undefined;
-  let replyBody = proposal.reply.trim() || 'Happy to find a time for a short call.';
+  let replyBody = proposal.reply.trim() || (hasCalendar ? 'Happy to find a time for a short call.' : 'Happy to arrange a short call. Which day and time suits you? Our team will confirm it.');
   // Demo links are added by us (never written by the AI): tracked, one per asset per lead.
   const base = deps.env?.API_PUBLIC_URL?.replace(/\/+$/, '');
   const chosen = base ? [...new Set(proposal.demoIds)].map((id) => demos.find((d) => d.id === id)).filter((d): d is NonNullable<typeof d> => Boolean(d)).slice(0, 2) : [];
@@ -707,7 +777,7 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     if (!existing) await prisma.demoLink.create({ data: { token, assetId: d.id, leadId: lead.id, conversationId } });
     replyBody += `\n\n${DEMO_KIND_LABEL[d.kind] ?? 'Demo'}: ${d.title}\n${base}/api/v1/d/${token}`;
   }
-  if (wantsMeeting && !reasons.length) {
+  if (wantsMeeting && hasCalendar && !reasons.length) {
     const cfg = await deps.ai.settings.get('meetings.config');
     const slots = await availableSlots(deps, cfg);
     if (slots.length) {
@@ -718,11 +788,18 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
       reasons.push('Prospect wants a meeting but there are no free slots in working hours');
     }
   }
-  const needsPerson = reasons.length > 0;
-  const handover = HANDOVER_INTENTS.has(proposal.intent);
+  // On WhatsApp a person waits for an answer: a safe holding reply goes out now, and the team is told what is missing.
+  const needsPerson = replyNeedsPerson({
+    channel: conv.channel,
+    intent: proposal.intent,
+    reasons: reasons.length,
+    blocked: res.isMock || violations.length > 0 || proposal.confidence < MIN_CONFIDENCE || !policy.autoSendReplies || Boolean((latestInbound.meta as MessageMeta | null)?.injectionSuspected),
+    hasReply: Boolean(proposal.reply.trim()),
+  });
+  const handover = handsChatToPerson(conv.channel, proposal.intent);
   const approvalType = ESCALATE_INTENTS[proposal.intent] ?? 'OTHER';
 
-  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons, ...(newFiles.length ? { attachDemoIds: newFiles } : {}), ...(meetingProposal ? { meetingProposal } : {}) };
+  const meta: MessageMeta = { kind: 'reply', aiMock: res.isMock, intent: proposal.intent, confidence: proposal.confidence, guardrails: violations, escalation: reasons, ...(handover && !needsPerson ? { lastBeforePerson: true } : {}), ...(newFiles.length ? { attachDemoIds: newFiles } : {}), ...(meetingProposal ? { meetingProposal } : {}) };
   const message = await prisma.$transaction(async (tx) => {
     const m = await tx.message.create({
       data: {
@@ -753,6 +830,12 @@ export async function replyToConversation(deps: ConversationDeps, conversationId
     return m;
   });
 
+  if (!needsPerson && reasons.length) {
+    await notifyLeadOwners(prisma, lead.id, { type: 'inbox.needs_answer', title: `${lead.company.name} needs an answer from you`, body: `"${latestInbound.body.slice(0, 300)}". The AI said the team will get back to them. ${reasons.join(' · ')}`, link: `/inbox/${conversationId}` });
+  }
+  if (wantsMeeting && !hasCalendar && !needsPerson) {
+    await notifyLeadOwners(prisma, lead.id, { type: 'lead.meeting_interest', title: `${lead.company.name} wants a call: agree a time`, body: `"${latestInbound.body.slice(0, 300)}". No calendar is connected, so please confirm the time with them yourself.`, link: `/inbox/${conversationId}` });
+  }
   if (needsPerson || meetingProposal) {
     await notifyLeadOwners(prisma, lead.id, {
       type: needsPerson ? 'approval.requested' : 'lead.meeting_interest',

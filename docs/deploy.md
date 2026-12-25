@@ -119,7 +119,7 @@ Open `https://<DOMAIN>`, sign in with the seed admin, then change the password u
 
 Create the log files once: `sudo touch /var/log/appzeto-{backup,tls}.log && sudo chown deploy: /var/log/appzeto-*.log`, and the backup folder: `sudo mkdir -p /var/backups/appzeto-ai && sudo chown deploy: /var/backups/appzeto-ai`.
 
-**Backups** (`backup.sh`): nightly PostgreSQL dump (checked readable) and the storage volume (screenshots, reports), kept 14 days (`BACKUP_KEEP_DAYS`). A backup on the same server does not survive losing the server: run `infrastructure/scripts/setup-offsite.sh` to also copy each one to Backblaze B2 or S3-compatible storage. Those copies are encrypted (gpg, AES-256) and include `.env`; keep the passphrase it shows in a password manager. The result shows in **Setup → Integrations → Backups**, and admins are alerted when a backup fails or none ran for 36 hours.
+**Backups** (`backup.sh`): nightly PostgreSQL dump (checked readable) and the storage volume (screenshots, reports; the newest 3 copies stay, `BACKUP_KEEP_FILES`), kept 14 days (`BACKUP_KEEP_DAYS`). A backup on the same server does not survive losing the server: run `infrastructure/scripts/setup-offsite.sh` to also copy each one to Backblaze B2 or S3-compatible storage. Those copies are encrypted (gpg, AES-256) and include `.env`; keep the passphrase it shows in a password manager. The result shows in **Setup → Integrations → Backups**, and admins are alerted when a backup fails or none ran for 36 hours.
 
 **Restore test** (`backup-verify.sh`, weekly): loads the newest backup into a temporary database and checks it, using the off-server copy when there is one. Live data is not touched.
 
@@ -134,8 +134,11 @@ Create the log files once: `sudo touch /var/log/appzeto-{backup,tls}.log && sudo
 | Service | Where | Value |
 |---|---|---|
 | Google OAuth client | Google Cloud console → Credentials | Authorised redirect URI `https://<DOMAIN>/api/v1/integrations/google/callback`; then `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env`, and **Settings → Integrations → Connect Google** in the dashboard |
-| WhatsApp Cloud API | Meta app → WhatsApp → Configuration | Callback URL `https://<DOMAIN>/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_VERIFY_TOKEN`; plus the other `WHATSAPP_*` values |
-| OpenAI | platform.openai.com | `OPENAI_API_KEY`, `AI_MODE=live`. Set a monthly limit in the OpenAI dashboard as well as in **Settings → budget.global** |
+| Mailbox for client emails (Hostinger) | Hostinger → Emails | Create an address clients can answer, such as hello@. Run `infrastructure/scripts/set-key.sh mailbox`: it checks the sign-in first. Used instead of Gmail once set; replies are read every minute |
+| WhatsApp, direct from Meta | Meta app → WhatsApp | Run `infrastructure/scripts/set-key.sh whatsapp`: it checks the token and app secret, then connects the webhook in Meta. Full AI chats |
+| WhatsApp through WATI | WATI → API | Run `infrastructure/scripts/set-key.sh wati`, then paste the webhook address from **Setup → Integrations** into WATI. Full AI chats. Switch off WATI's own bot |
+| WhatsApp through AiSensy | AiSensy → API campaign | Run `infrastructure/scripts/set-key.sh aisensy`. Templates only: AiSensy has no public API for incoming messages or free replies, so the AI cannot chat |
+| OpenAI | platform.openai.com | Run `infrastructure/scripts/set-key.sh openai`, then pick its models in **Settings → ai.modelRouting**. Set a monthly limit in the OpenAI dashboard as well as in **Settings → budget.global** |
 | Anthropic | platform.claude.com | Run `infrastructure/scripts/set-key.sh claude`: it checks the key and switches every task to Claude models. Set a spend limit in the Claude Console too |
 | Google Gemini (optional) | aistudio.google.com | `GEMINI_API_KEY`, only if a route uses `gemini:` models; add its prices in Settings |
 | Discovery | Brave / Google Places | `BRAVE_SEARCH_API_KEY`, `GOOGLE_PLACES_API_KEY`, `DISCOVERY_MOCK=false` |

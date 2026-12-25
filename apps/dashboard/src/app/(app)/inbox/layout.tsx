@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Globe, Mail, MessageCircle } from 'lucide-react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { Badge, Button, Empty, ErrorBox, Select, Spinner } from '@/components/ui';
 import { api, qs } from '@/lib/api';
@@ -28,7 +28,8 @@ interface ConversationRow {
 
 export default function InboxLayout({ children }: { children: ReactNode }) {
   const params = useParams<{ id?: string }>();
-  const [channel, setChannel] = useState('');
+  const sp = useSearchParams();
+  const [channel, setChannel] = useState(() => (['EMAIL', 'WHATSAPP', 'WEBCHAT'].includes(sp.get('channel') ?? '') ? sp.get('channel')! : ''));
   const [mode, setMode] = useState('');
   const [status, setStatus] = useState('');
   const [mine, setMine] = useState(false);

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
   Activity, Bell, Bot, BookOpen, Building2, CalendarDays, ChevronRight, Globe2, CheckCheck, ClipboardCheck, Inbox, LayoutDashboard, LogOut, Megaphone,
-  Menu, Moon, Package, Phone, PlayCircle, Plug, Settings, ShieldAlert, Sun, Users, Wallet, X,
+  Menu, MessageCircle, Moon, Package, Phone, PlayCircle, Plug, Settings, ShieldAlert, Sun, Users, Wallet, X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, errorMessage } from '@/lib/api';
@@ -18,11 +18,12 @@ import { Link, usePathname, useRouter, useDesk } from '@/lib/nav';
 
 type NavItem = { href: string; label: string; icon: ReactNode; perm?: string; badge?: 'approvals'; also?: string[] };
 
-/** What a salesperson uses every day: four screens. */
+/** What a salesperson uses every day: five screens. */
 const MAIN: NavItem[] = [
   { href: '/', label: 'Today', icon: <Sun className="size-4" />, perm: 'leads:read' },
   { href: '/sales-agents', label: 'Agents', icon: <Bot className="size-4" />, perm: 'campaigns:read', also: ['/teach'] },
   { href: '/inbox', label: 'Conversations', icon: <Inbox className="size-4" />, perm: 'conversations:read', badge: 'approvals' },
+  { href: '/whatsapp', label: 'WhatsApp', icon: <MessageCircle className="size-4" />, perm: 'campaigns:read' },
   { href: '/leads', label: 'Leads', icon: <Building2 className="size-4" />, perm: 'leads:read', also: ['/countries', '/calls', '/enquiries'] },
 ];
 

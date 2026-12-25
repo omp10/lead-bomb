@@ -16,7 +16,7 @@
     "@appzeto/integrations": "workspace:*",
     "@appzeto/shared": "workspace:*",
     "axe-core": "^4.14.1",
-    "bullmq": "^5.61.0",
+    "bullmq": "^6.9.0",
     "cheerio": "^1.2.0",
     "dotenv": "^17.2.3",
     "ioredis": "^5.8.2",

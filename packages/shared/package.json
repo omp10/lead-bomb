@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "tldts": "^7.6.7",
+    "tldts": "^7.6.10",
     "undici": "^7.30.5",
     "zod": "^4.1.12"
   },
